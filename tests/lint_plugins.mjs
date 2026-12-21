@@ -208,6 +208,36 @@ if (codexCatalog) {
   }
 }
 
+// Check the directory listing independently of catalog consistency.
+if (pluginDirs.length !== 1 || pluginDirs[0] !== "chalk") {
+  fail("Expected a single plugin in plugins/chalk");
+}
+const claude = readJson("plugins/chalk/.claude-plugin/plugin.json");
+const codex = readJson("plugins/chalk/.codex-plugin/plugin.json");
+const launcher = claude?.lspServers?.chalk;
+if (launcher?.command !== "${CLAUDE_PLUGIN_ROOT}/scripts/chalk-lsp.sh" ||
+    launcher?.args?.[0] !== "server" ||
+    launcher?.extensionToLanguage?.[".py"] !== "python") {
+  fail("Claude Code must register the Chalk language server for Python");
+}
+if (codex?.lspServers || codex?.skills !== "./skills/" || codex?.requires_local_executor !== true) {
+  fail("The OpenAI plugin must be a desktop skills package without a language server");
+}
+const listing = codex?.interface;
+for (const [key, max] of Object.entries({
+  displayName: 30, shortDescription: 30, longDescription: 4000, developerName: 80,
+})) {
+  const value = requireField(listing, key, "Codex interface");
+  if (value?.length > max) fail(`Codex interface.${key} exceeds ${max} characters`);
+}
+requireField(listing, "category", "Codex interface");
+if (!Array.isArray(listing?.capabilities)) fail("Missing Codex capabilities");
+for (const icon of [claude?.icon, listing?.composerIcon, listing?.logo]) {
+  if (icon !== "./assets/icon.png" || !fs.existsSync(path.join(pluginsDir, "chalk", icon))) {
+    fail("Both manifests must use the packaged assets/icon.png");
+  }
+}
+
 // --- Report -----------------------------------------------------------------
 
 if (failures.length > 0) {

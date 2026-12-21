@@ -1,78 +1,20 @@
 {
   "name": "chalk-ai",
   "interface": {
-    "displayName": "Chalk AI Plugins"
+    "displayName": "Chalk AI"
   },
   "plugins": [
     {
-      "name": "chalk-hello",
+      "name": "chalk",
       "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/chalk-ai/chalk-ai-plugins.git",
-        "path": "./plugins/chalk-hello",
-        "ref": "main"
+        "source": "local",
+        "path": "./plugins/chalk"
       },
       "policy": {
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
-      "category": "Productivity"
-    },
-    {
-      "name": "chalk-accelerate",
-      "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/chalk-ai/chalk-ai-plugins.git",
-        "path": "./plugins/chalk-accelerate",
-        "ref": "main"
-      },
-      "policy": {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL"
-      },
-      "category": "Productivity"
-    },
-    {
-      "name": "chalk-plan-cache",
-      "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/chalk-ai/chalk-ai-plugins.git",
-        "path": "./plugins/chalk-plan-cache",
-        "ref": "main"
-      },
-      "policy": {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL"
-      },
-      "category": "Productivity"
-    },
-    {
-      "name": "chalk-deploy-function",
-      "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/chalk-ai/chalk-ai-plugins.git",
-        "path": "./plugins/chalk-deploy-function",
-        "ref": "main"
-      },
-      "policy": {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL"
-      },
-      "category": "Productivity"
-    },
-    {
-      "name": "chalk-benchmark-model",
-      "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/chalk-ai/chalk-ai-plugins.git",
-        "path": "./plugins/chalk-benchmark-model",
-        "ref": "main"
-      },
-      "policy": {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL"
-      },
-      "category": "Productivity"
+      "category": "Developer Tools"
     }
   ]
 }

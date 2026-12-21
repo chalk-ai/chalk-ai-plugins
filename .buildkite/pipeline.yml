@@ -18,7 +18,8 @@ steps:
       claude --version
 
       echo "--- :white_check_mark: claude plugin validate ."
-      claude plugin validate .
+      claude plugin validate . --strict
+      claude plugin validate ./plugins/chalk --profile directory --strict
 
       echo "--- :nut_and_bolt: Structural lint (manifests, catalogs, skills)"
       node tests/lint_plugins.mjs
@@ -36,8 +37,8 @@ steps:
         fi
         export PATH="$$SC_DIR:$$PATH"
       fi
-      shellcheck plugins/chalk-lsp/bin/chalk-lsp.sh
-      shellcheck tests/wrapper_test.sh
+      shellcheck plugins/chalk/scripts/chalk-lsp.sh scripts/package-openai.sh
+      shellcheck tests/wrapper_test.sh tests/openai_package_test.sh
       shellcheck .buildkite/setup-node.sh
     agents:
       queue: default
@@ -61,16 +62,11 @@ steps:
       echo "--- :package: Install Claude Code CLI"
       npm install -g @anthropic-ai/claude-code
 
+      export CLAUDE_CONFIG_DIR="$$PWD/.claude-test"
       echo "--- :inbox_tray: Add local marketplace"
       claude plugin marketplace add "$$PWD"
 
-      # Install every plugin registered in the Claude catalog, so a new
-      # plugin can't merge if it fails to install.
-      node -p "require('./.claude-plugin/marketplace.json').plugins.map(p => p.name).join('\n')" \
-      | while read -r plugin; do
-        echo "--- :inbox_tray: Install $$plugin@chalk-ai"
-        claude plugin install "$$plugin@chalk-ai"
-      done
+      claude plugin install chalk@chalk-ai
 
       echo "--- :clipboard: claude plugin list"
       claude plugin list
@@ -78,7 +74,7 @@ steps:
       queue: default
     timeout_in_minutes: 5
 
-  - label: ":openai: Verify Codex marketplace parses"
+  - label: ":openai: Package and install the OpenAI submission"
     key: install-codex
     command: |
       set -euo pipefail
@@ -88,17 +84,11 @@ steps:
       npm install -g @openai/codex
       codex --version
 
-      echo "--- :inbox_tray: Add local marketplace"
-      # If Codex can read .agents/plugins/marketplace.json without errors,
-      # the catalog is well-formed. This is the install-time validation
-      # available on Codex CLI versions that don't expose `plugin install`.
-      codex plugin marketplace add "$$PWD"
-
-      echo "--- :clipboard: codex plugin marketplace list"
-      codex plugin marketplace list
-
-      echo "--- :clipboard: codex plugin list"
-      codex plugin list
+      echo "--- :package: Build the submission ZIP and install its contents"
+      bash scripts/package-openai.sh
+      bash tests/openai_package_test.sh
+    artifact_paths:
+      - "dist/chalk-openai.zip"
     agents:
       queue: default
     timeout_in_minutes: 5
