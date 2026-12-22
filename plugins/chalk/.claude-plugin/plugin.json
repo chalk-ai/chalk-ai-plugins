@@ -1,0 +1,38 @@
+{
+  "name": "chalk",
+  "version": "1.1.0",
+  "description": "Connect to Chalk to explore environments, datasets and models, debug query plans, optimize resolvers, deploy Python functions and benchmark vLLM.",
+  "author": {
+    "name": "Chalk AI",
+    "email": "eng@chalk.ai",
+    "url": "https://chalk.ai"
+  },
+  "privacyPolicyUrl": "https://chalk.ai/legal/privacy",
+  "homepage": "https://chalk.ai",
+  "repository": "https://github.com/chalk-ai/chalk-ai-plugins",
+  "license": "MIT",
+  "keywords": [
+    "chalk",
+    "python",
+    "feature engineering",
+    "inference",
+    "vllm"
+  ],
+  "displayName": "Chalk",
+  "icon": "./assets/icon.png",
+  "network": {
+    "hosts": ["api.chalk.ai", "*.chalk.ai", "localhost", "127.0.0.1"]
+  },
+  "lspServers": {
+    "chalk": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/chalk-lsp.sh",
+      "args": ["server"],
+      "extensionToLanguage": {
+        ".py": "python"
+      },
+      "transport": "stdio",
+      "restartOnCrash": false,
+      "startupTimeout": 5000
+    }
+  }
+}

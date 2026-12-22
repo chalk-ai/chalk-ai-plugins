@@ -208,6 +208,68 @@ if (codexCatalog) {
   }
 }
 
+// Check the directory listing independently of catalog consistency.
+if (pluginDirs.length !== 1 || pluginDirs[0] !== "chalk") {
+  fail("Expected a single plugin in plugins/chalk");
+}
+const claude = readJson("plugins/chalk/.claude-plugin/plugin.json");
+const codex = readJson("plugins/chalk/.codex-plugin/plugin.json");
+const launcher = claude?.lspServers?.chalk;
+if (launcher?.command !== "${CLAUDE_PLUGIN_ROOT}/scripts/chalk-lsp.sh" ||
+    launcher?.args?.[0] !== "server" ||
+    launcher?.extensionToLanguage?.[".py"] !== "python") {
+  fail("Claude Code must register the Chalk language server for Python");
+}
+if (codex?.lspServers || codex?.skills !== "./skills/" || codex?.requires_local_executor) {
+  fail("OpenAI must support remote use and omit the Claude language server");
+}
+if (claude?.license !== "MIT" || codex?.license !== "MIT" ||
+    !fs.readFileSync(path.join(repoRoot, "LICENSE")).equals(
+      fs.readFileSync(path.join(pluginsDir, "chalk", "LICENSE")))) {
+  fail("Both packages must include the repository MIT license");
+}
+
+// Claude loads the root .mcp.json automatically. Codex needs an explicit path.
+const servers = readJson("plugins/chalk/.mcp.json")?.mcpServers;
+const server = servers?.chalk;
+const auth = server?.extensions?.["com.openai"]?.auth;
+const endpoint = "https://api.chalk.ai/v1/mcp/sse";
+if (codex?.mcpServers !== "./.mcp.json" || Object.keys(servers ?? {}).length !== 1 ||
+    server?.type !== "http" || server.url !== endpoint || server.headers || server.env ||
+    auth?.type !== "oauth" || auth.client?.mode !== "dcr" || auth.resource !== endpoint ||
+    auth.authorizationUrl !== "https://api.chalk.ai/v1/oauth/authorize" ||
+    auth.tokenUrl !== "https://api.chalk.ai/v1/oauth/token" ||
+    auth.registrationUrl !== "https://api.chalk.ai/v1/oauth/register" ||
+    auth.baseScopes?.join(" ") !== "mcp:read" || server.scopes?.join(" ") !== "mcp:read") {
+  fail("Expected one hosted Chalk MCP server with read-only OpenAI OAuth and dynamic registration");
+}
+const metadata = codex?.extensions?.["com.openai"];
+const cases = metadata?.review?.test_cases;
+if (cases?.positive?.length !== 5 || cases.negative?.length !== 3 ||
+    cases.positive.some(c => !c.description || !c.prompt || !c.tools_triggered || !c.expected_behavior) ||
+    cases.negative.some(c => !c.description || !c.prompt || c.tools_triggered) ||
+    !metadata.publication?.release_notes) {
+  fail("Expected five positive and three negative MCP review cases and release notes");
+}
+const listing = codex?.interface;
+for (const key of ["websiteURL", "supportURL", "privacyPolicyURL", "termsOfServiceURL"]) {
+  if (!listing?.[key]?.startsWith("https://")) fail(`Expected HTTPS link in interface.${key}`);
+}
+if (listing?.privacyPolicyURL !== claude?.privacyPolicyUrl) fail("Privacy policy links differ");
+for (const [key, max] of Object.entries({
+  displayName: 30, shortDescription: 30, longDescription: 4000, developerName: 80,
+})) {
+  const value = requireField(listing, key, "Codex interface");
+  if (value?.length > max) fail(`Codex interface.${key} exceeds ${max} characters`);
+}
+requireField(listing, "category", "Codex interface");
+if (!Array.isArray(listing?.capabilities)) fail("Missing Codex capabilities");
+for (const icon of [claude?.icon, listing?.composerIcon, listing?.logo]) {
+  if (icon !== "./assets/icon.png" || !fs.existsSync(path.join(pluginsDir, "chalk", icon))) {
+    fail("Both manifests must use the packaged assets/icon.png");
+  }
+}
+
 // --- Report -----------------------------------------------------------------
 
 if (failures.length > 0) {

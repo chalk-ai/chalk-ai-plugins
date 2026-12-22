@@ -1,56 +1,24 @@
 {
   "$schema": "https://code.claude.com/schemas/marketplace.json",
   "name": "chalk-ai",
-  "description": "Private Chalk plugin marketplace for Claude Code. Internal use only.",
+  "description": "Tools for building and debugging Chalk projects.",
   "owner": {
     "name": "Chalk AI",
     "email": "eng@chalk.ai"
   },
-  "metadata": {
-    "pluginRoot": "./plugins"
-  },
   "plugins": [
     {
-      "name": "chalk-hello",
-      "source": "./plugins/chalk-hello",
-      "description": "Starter Chalk plugin: a hello-world skill that proves the marketplace works.",
-      "category": "internal",
-      "tags": ["chalk", "starter"]
-    },
-    {
-      "name": "chalk-lsp",
-      "source": "./plugins/chalk-lsp",
-      "description": "Runs the chalk-lsp language server against Chalk SDK projects (folders with chalk.yaml).",
-      "category": "internal",
-      "tags": ["chalk", "lsp", "language-server"]
-    },
-    {
-      "name": "chalk-accelerate",
-      "source": "./plugins/chalk-accelerate",
-      "description": "Checks Chalk Python resolvers against the static accelerator service and teaches the agent to rewrite them until they are statically accelerable.",
-      "category": "internal",
-      "tags": ["chalk", "accelerator", "resolvers", "performance"]
-    },
-    {
-      "name": "chalk-plan-cache",
-      "source": "./plugins/chalk-plan-cache",
-      "description": "Find and debug Chalk query plan cache misses from engine logs using the chalk CLI log search.",
-      "category": "internal",
-      "tags": ["chalk", "plan-cache", "logs", "debugging", "performance"]
-    },
-    {
-      "name": "chalk-deploy-function",
-      "source": "./plugins/chalk-deploy-function",
-      "description": "Deploy stand-alone python functions to Chalk's container infrastructure with the chalkcompute SDK.",
-      "category": "internal",
-      "tags": ["chalk", "chalkcompute", "functions", "deployment"]
-    },
-    {
-      "name": "chalk-benchmark-model",
-      "source": "./plugins/chalk-benchmark-model",
-      "description": "Benchmark throughput and cost-per-token of a model served on vLLM in Chalk's container infrastructure.",
-      "category": "internal",
-      "tags": ["chalk", "vllm", "benchmark", "gpu", "cost"]
+      "name": "chalk",
+      "source": "./plugins/chalk",
+      "description": "Connect to Chalk to explore environments, datasets and models, debug query plans, optimize resolvers, deploy Python functions and benchmark vLLM.",
+      "category": "development",
+      "tags": [
+        "chalk",
+        "python",
+        "feature engineering",
+        "inference",
+        "vllm"
+      ]
     }
   ]
 }

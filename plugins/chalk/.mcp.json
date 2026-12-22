@@ -1,0 +1,26 @@
+{
+  "mcpServers": {
+    "chalk": {
+      "type": "http",
+      "url": "https://api.chalk.ai/v1/mcp/sse",
+      "scopes": ["mcp:read"],
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://api.chalk.ai/v1/oauth/authorize",
+            "tokenUrl": "https://api.chalk.ai/v1/oauth/token",
+            "registrationUrl": "https://api.chalk.ai/v1/oauth/register",
+            "client": {
+              "mode": "dcr"
+            },
+            "baseScopes": [
+              "mcp:read"
+            ],
+            "resource": "https://api.chalk.ai/v1/mcp/sse"
+          }
+        }
+      }
+    }
+  }
+}
