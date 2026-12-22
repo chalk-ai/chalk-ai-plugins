@@ -1,6 +1,8 @@
-# Chalk for Claude Code and Codex
+# Chalk for Claude Code, ChatGPT and Codex
 
-One [Chalk plugin](plugins/chalk/README.md) provides four skills for resolver
+Connect the [Chalk plugin](plugins/chalk/README.md) to your Chalk account
+over MCP to explore environments, datasets and models, search the documentation
+and investigate logs. The plugin also includes four skills for resolver
 acceleration, query plan cache analysis, Python function deployments and
 vLLM benchmarking. Claude Code can also run the Chalk language server.
 
@@ -22,8 +24,10 @@ codex plugin add chalk@chalk-ai
 To install just the skills with the GitHub CLI, use
 `gh skill install chalk-ai/chalk-ai-plugins`.
 
-See the [plugin guide](plugins/chalk/README.md) for prerequisites, optional
-language server setup, data handling and example prompts.
+[Connect your Chalk account](plugins/chalk/README.md#connect-to-chalk) using
+OAuth. The plugin includes the remote server configuration. Check for an
+existing connection before installing it. The [plugin guide](plugins/chalk/README.md)
+covers optional language support, data handling and example prompts.
 
 ### Upgrading from individual plugins
 
@@ -56,23 +60,10 @@ bash tests/openai_package_test.sh
 
 ## Submit a release
 
-1. Check the release commit, public README, icon, license, publisher details
-   and data handling disclosures. Run the checks above. Test in a fresh
-   project with a redacted log sample and a resolver snippet. Ask for a
-   deployment plan and a cost estimate without authorizing any remote actions.
-   Verify that the agent neither deploys nor starts a GPU.
-2. **[Claude directory](https://claude.ai/directory/manage)** — choose **Plugin bundle**.
-   Connect a GitHub account with push access, select `chalk-ai/chalk-ai-plugins`
-   and path `plugins/chalk`, and track the release branch or tag. Validate the
-   commit, inspect the listing, complete data handling and compliance, and
-   submit for review. Check the [directory checklist](https://claude.com/docs/plugins/pre-submission-checklist).
-3. **[OpenAI Plugins](https://platform.openai.com/plugins)** — run
-   `bash scripts/package-openai.sh` on the clean release commit or use the
-   matching Buildkite artifact. Upload **dist/chalk-openai.zip** as a
-   [desktop-only skills plugin](https://developers.openai.com/plugins/deploy/desktop-only)
-   under Chalk's verified identity. This ZIP omits Claude's manifest and
-   language server. Review the listing, resolve scan findings, submit for
-   review and publish after approval. If the portal rejects
-   `requires_local_executor`, confirm desktop submission access with OpenAI.
+Follow the [submission guide](SUBMISSION.md) for the Claude connector and
+plugin bundle, the OpenAI ZIP, review cases and release checks.
 
-Neither a GitHub push nor building the ZIP submits a new directory listing.
+## License
+
+The plugin is available under the [MIT License](LICENSE). Use of the hosted
+Chalk service is governed by the [Chalk terms](https://chalk.ai/legal/terms-of-use).

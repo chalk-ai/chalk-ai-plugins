@@ -1,15 +1,16 @@
 {
   "name": "chalk",
-  "version": "1.0.0",
-  "description": "Optimize Python resolvers, diagnose query plan cache misses, deploy Python functions and benchmark vLLM models on Chalk.",
+  "version": "1.1.0",
+  "description": "Connect to Chalk to explore environments, datasets and models, debug query plans, optimize resolvers, deploy Python functions and benchmark vLLM.",
   "author": {
     "name": "Chalk AI",
     "email": "eng@chalk.ai",
     "url": "https://chalk.ai"
   },
+  "privacyPolicyUrl": "https://chalk.ai/legal/privacy",
   "homepage": "https://chalk.ai",
   "repository": "https://github.com/chalk-ai/chalk-ai-plugins",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "keywords": [
     "chalk",
     "python",

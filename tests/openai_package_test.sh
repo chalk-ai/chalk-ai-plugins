@@ -14,6 +14,8 @@ python3 -m zipfile -e dist/chalk-openai.zip "$plugin"
 (cd "$plugin" && find . -type f | LC_ALL=C sort) > "$tmp/contents"
 diff -u "$tmp/contents" - <<'FILES'
 ./.codex-plugin/plugin.json
+./.mcp.json
+./LICENSE
 ./assets/icon.png
 ./skills/accelerate-python-resolvers/SKILL.md
 ./skills/accelerate-python-resolvers/scripts/accelerator-diagnostics.py
@@ -28,3 +30,14 @@ mkdir -p "$CODEX_HOME"
 codex plugin marketplace add "$market"
 codex plugin add chalk@chalk-ai
 codex plugin list --marketplace chalk-ai
+codex mcp list --json > "$tmp/servers.json"
+python3 - "$tmp/servers.json" <<'PYTHON'
+import json
+import sys
+
+with open(sys.argv[1]) as f:
+    [server] = json.load(f)
+assert server["name"] == "chalk" and server["enabled"]
+assert server["transport"]["type"] == "streamable_http"
+assert server["transport"]["url"] == "https://api.chalk.ai/v1/mcp/sse"
+PYTHON

@@ -10,7 +10,7 @@
     {
       "name": "chalk",
       "source": "./plugins/chalk",
-      "description": "Optimize Python resolvers, diagnose query plan cache misses, deploy Python functions and benchmark vLLM models on Chalk.",
+      "description": "Connect to Chalk to explore environments, datasets and models, debug query plans, optimize resolvers, deploy Python functions and benchmark vLLM.",
       "category": "development",
       "tags": [
         "chalk",

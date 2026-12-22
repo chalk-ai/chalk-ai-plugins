@@ -5,6 +5,11 @@ description: Prepare, deploy or troubleshoot a standalone Python function on Cha
 
 # Deploy a Chalk function
 
+Without a terminal, prepare code and commands for review. For an existing
+function, Chalk MCP `list_functions` and `inspect_function` can check its
+configuration in the intended environment. Inspect only what the user needs.
+Do not invoke or deploy a function as part of inspection.
+
 Use a Python environment with the `chalkcompute` SDK installed. Start with
 a standalone file and review what will be uploaded. Importing the decorated
 module can build an image, upload source and register the function immediately.

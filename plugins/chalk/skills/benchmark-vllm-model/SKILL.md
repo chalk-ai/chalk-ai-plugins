@@ -5,6 +5,10 @@ description: Measure vLLM throughput and estimate cost per token or request on C
 
 # Benchmark $/token for a model on vLLM in Chalk
 
+Without a terminal, use supplied measurements to estimate cost. With Chalk
+MCP, `list_models` can identify a registered model in the intended environment.
+A registry entry alone does not establish throughput or cost.
+
 Measure throughput on an isolated endpoint the user controls. Agree on the
 model, target, maximum concurrency, duration and budget before generating load
 or starting billable infrastructure. For an estimate alone, use existing

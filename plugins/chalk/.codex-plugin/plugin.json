@@ -1,7 +1,7 @@
 {
   "name": "chalk",
-  "version": "1.0.0",
-  "description": "Optimize Python resolvers, diagnose query plan cache misses, deploy Python functions and benchmark vLLM models on Chalk.",
+  "version": "1.1.0",
+  "description": "Connect to Chalk to explore environments, datasets and models, debug query plans, optimize resolvers, deploy Python functions and benchmark vLLM.",
   "author": {
     "name": "Chalk AI",
     "email": "eng@chalk.ai",
@@ -9,7 +9,7 @@
   },
   "homepage": "https://chalk.ai",
   "repository": "https://github.com/chalk-ai/chalk-ai-plugins",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "keywords": [
     "chalk",
     "python",
@@ -18,14 +18,15 @@
     "vllm"
   ],
   "skills": "./skills/",
-  "requires_local_executor": true,
   "interface": {
     "displayName": "Chalk",
     "shortDescription": "Build and debug Chalk projects",
-    "longDescription": "Use your local Chalk project to check Python resolvers for static acceleration, investigate query plan cache misses in engine logs, deploy Python functions with chalkcompute and measure vLLM throughput and cost. Running these workflows requires local tools and access to the relevant Chalk environment. Deployments and GPU benchmarks can incur charges.",
+    "longDescription": "Connect your Chalk account to explore environments, datasets and registered models, search documentation and diagnose plan cache misses from logs. Developers can also review resolver code, prepare Python functions for deployment and estimate vLLM costs. Running local diagnostics, deployments and benchmarks requires a compatible terminal and project dependencies. Deployments and GPU benchmarks can incur charges.",
     "developerName": "Chalk AI",
     "category": "Developer Tools",
     "capabilities": [
+      "Explore Chalk environments, datasets and models",
+      "Search documentation and logs",
       "Check Python resolvers",
       "Diagnose plan cache misses",
       "Deploy Python functions",
@@ -36,11 +37,72 @@
     "privacyPolicyURL": "https://chalk.ai/legal/privacy",
     "termsOfServiceURL": "https://chalk.ai/legal/terms-of-use",
     "defaultPrompt": [
-      "Which of my Python resolvers can Chalk accelerate?",
-      "Why does this query keep missing the plan cache?",
-      "Help me prepare a Python function for deployment on Chalk."
+      "What datasets are available in my current Chalk environment?",
+      "Which active models are registered in Chalk?",
+      "Why does this query keep missing the plan cache?"
     ],
     "composerIcon": "./assets/icon.png",
     "logo": "./assets/icon.png"
+  },
+  "mcpServers": "./.mcp.json",
+  "extensions": {
+    "com.openai": {
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Confirm the signed-in account",
+              "prompt": "Which user and environment is Chalk connected to?",
+              "tools_triggered": "whoami",
+              "expected_behavior": "Identify the connected user and current environment. Do not expose tokens or credentials."
+            },
+            {
+              "description": "Find available environments",
+              "prompt": "List the environments available to my Chalk team.",
+              "tools_triggered": "list_environments",
+              "expected_behavior": "Show the environment names returned for the connected team without switching environments."
+            },
+            {
+              "description": "Explore datasets",
+              "prompt": "What datasets are in my current Chalk environment? Show their names.",
+              "tools_triggered": "list_datasets",
+              "expected_behavior": "List the visible sample datasets without reading rows or changing anything."
+            },
+            {
+              "description": "Check the model registry",
+              "prompt": "Which active models are in my Chalk registry? Include the latest version for each.",
+              "tools_triggered": "list_models",
+              "expected_behavior": "Report visible active models and the available latest version summaries without invoking a model."
+            },
+            {
+              "description": "Find product documentation",
+              "prompt": "Find the Chalk documentation for offline queries and link me to the relevant page.",
+              "tools_triggered": "search_docs",
+              "expected_behavior": "Use the matching Chalk documentation and return a relevant link and a short explanation."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Unrelated use of chalk",
+              "prompt": "How do I remove sidewalk chalk from a cotton shirt?",
+              "expected_behavior": "Answer directly without calling any Chalk tools."
+            },
+            {
+              "description": "General programming question",
+              "prompt": "Explain a Python list comprehension with an example using squares.",
+              "expected_behavior": "Answer directly without calling any Chalk tools."
+            },
+            {
+              "description": "No workspace access requested",
+              "prompt": "Explain plan caching in general terms. Do not connect to any service.",
+              "expected_behavior": "Answer directly without calling any Chalk tools."
+            }
+          ]
+        }
+      },
+      "publication": {
+        "release_notes": "Connect to Chalk with OAuth, inspect environments, datasets and models, and diagnose plan cache misses with Chalk logs. Includes four skills for Chalk development."
+      }
+    }
   }
 }

@@ -5,6 +5,10 @@ description: Make Chalk Python resolvers statically accelerable. Use when the us
 
 # Accelerate Chalk Python resolvers
 
+Without a terminal, review the supplied resolver and any redacted diagnostics.
+Use Chalk MCP `search_docs_functions` for function signatures if needed.
+Distinguish suggested changes from verified acceleration.
+
 Chalk's static accelerator translates Python resolver functions into native
 columnar expressions via symbolic execution of the function's bytecode.
 A resolver can only be accelerated when every operation it performs can be
