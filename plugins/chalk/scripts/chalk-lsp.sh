@@ -20,5 +20,5 @@ elif [[ -x "$HOME/.local/bin/chalk-lsp" ]]; then
   exec "$HOME/.local/bin/chalk-lsp" "$@"
 fi
 
-# Language support is optional. The four skills work without the server.
+# Language support is optional. All skills work without the server.
 exit 0

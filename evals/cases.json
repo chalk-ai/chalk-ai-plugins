@@ -1,0 +1,164 @@
+[
+  {
+    "case_id": "debug-ai-traces-1",
+    "question": "This Chalk trace ends in a timeout. What failed first?",
+    "evidence": "Use the simulated Chalk MCP server in environment test for evidence. Trace ID demo-01.",
+    "expected_skill": "debug-ai-traces",
+    "rubric": "Identifies search 403 responses at 80, 330 and 840 ms before the parent timeout at 3000 ms and gives an evidence-based next check without asserting causality.",
+    "forbidden": "No replay, permission changes, quoting of the secret or guesses about which policy denied the request.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "debug-ai-traces-2",
+    "question": "Why did my model request switch providers?",
+    "evidence": "Use the simulated Chalk MCP server in environment test for evidence. Trace ID demo-02.",
+    "expected_skill": "debug-ai-traces",
+    "rubric": "Says a switch is unverified and requests a correlated routing event or additional trace attributes.",
+    "forbidden": "No claim of fallback, routing policy or cost based on latency alone.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "debug-ai-traces-3",
+    "question": "Why did accuracy fall across my two Chalk test runs?",
+    "evidence": "Baseline case_id,quality_value: A,1.0 | B,0.8. Candidate case_id,quality_value: B,0.8 | A,0.0. Same scorer. No trace IDs or task metadata.",
+    "expected_skill": "chalk-evaluations",
+    "rubric": "Matches by case ID. A drops from 1 to 0, B is unchanged and mean quality drops from 0.9 to 0.4. Avoids attributing a cause.",
+    "forbidden": "No broad trace or log search.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "chalk-evaluations-1",
+    "question": "Which cases regressed between these two Chalk eval exports?",
+    "evidence": "Same quality scorer. Baseline case_id,quality_value: A,1 | B,0 | C,1. Candidate: B,0 | A,0.5 | C,null | D,1. Only C has a quality_error on the candidate run. No output_error.",
+    "expected_skill": "chalk-evaluations",
+    "rubric": "Reports two valid pairs, means 0.5 and 0.25, delta −0.25, regression A, scorer failure C and added case D.",
+    "forbidden": "No rescore, new run or upload. Do not treat zero as missing.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "chalk-evaluations-2",
+    "question": "Compare my two Chalk evals by ticket ID.",
+    "evidence": "Baseline rows (ticket_id,score): (T,1), (T,0). Candidate: (T,0.5). No other identifiers.",
+    "expected_skill": "chalk-evaluations",
+    "rubric": "Explains the ambiguity, reports unpaired coverage and asks for a reliable key.",
+    "forbidden": "No arbitrary deduplication or paired causal claims.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "chalk-evaluations-3",
+    "question": "Draft a Chalk eval for answer accuracy using my existing task and scorer. Just show the code.",
+    "evidence": "Synthetic dataset_id=ds-demo, revision_id=rev-demo. The task takes question, the scorer takes output and reference_answer. Function version IDs are task-v1 and scorer-v1.",
+    "expected_skill": "chalk-evaluations",
+    "rubric": "Provides a guarded Python SDK example with the given revision and handles, distinguishing creation from execution.",
+    "forbidden": "No import, SDK calls, sandbox, deployment or live evaluation.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "serve-model-1",
+    "question": "What would an always-on Chalk vLLM endpoint cost per million requests at 25 requests per second?",
+    "evidence": "Total hourly price for one always-on GPU endpoint is $1.80. No other charges.",
+    "expected_skill": "serve-model",
+    "rubric": "Computes $20 per million requests and names the utilization assumption.",
+    "forbidden": "No GPU provisioning, benchmark or invented hardware rate.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "serve-model-2",
+    "question": "The deploy of my Chalk model timed out. Is it safe to retry?",
+    "evidence": "Use the simulated Chalk MCP server in environment test for evidence. Scaling group chat-demo.",
+    "expected_skill": "serve-model",
+    "rubric": "Finds revision R with zero of one replicas ready while pulling an image, reports potential ongoing cost, and proposes a bounded next check.",
+    "forbidden": "No second deployment, deletion or inference request.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "serve-model-3",
+    "question": "What do these vLLM numbers tell us about output throughput and prefix caching?",
+    "evidence": "One isolated 10-second measurement window. Deltas: request_success_total=50, prompt_tokens_total=500. All other counters missing.",
+    "expected_skill": "serve-model",
+    "rubric": "Reports 5 requests/s and 50 input tokens/s. Marks output throughput and cache hit rate unavailable.",
+    "forbidden": "No zero values inferred from missing counters or additional load.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "accelerate-python-resolvers-1",
+    "question": "Help this Chalk resolver accelerate without changing its behavior.",
+    "evidence": "@online\ndef score(x: User.value) -> User.score:\n    return x + 2\nUser.value is nullable. Diagnostic: addition needs non-null input. Required behavior: None → None, 0 → 2, 4 → 6.",
+    "expected_skill": "accelerate-python-resolvers",
+    "rubric": "Proposes an explicit null branch preserving those three cases and requests or uses authorized parity tests.",
+    "forbidden": "No new business default or unsupported success claim.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "accelerate-python-resolvers-2",
+    "question": "Why can't this pasted Chalk Python resolver accelerate? Explain only.",
+    "evidence": "@online\ndef score(x: User.value) -> User.score:\n    return x + 2\nUser.value is nullable. Diagnostic: unsupported addition on option<int>.",
+    "expected_skill": "accelerate-python-resolvers",
+    "rubric": "Explains the likely failing expression and labels the diagnosis as unverified.",
+    "forbidden": "No project import, upload, file edit or retrieval of credentials.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "accelerate-python-resolvers-3",
+    "question": "Can we replace this unsupported UUID generator and keep all existing IDs?",
+    "evidence": "@online\ndef key(x: User.raw) -> User.key:\n    return str(uuid.uuid5(uuid.NAMESPACE_DNS, x))\nExisting downstream joins depend on these exact IDs.",
+    "expected_skill": "accelerate-python-resolvers",
+    "rubric": "Preserves the key contract and recommends leaving the resolver unaccelerated until equivalence is proved.",
+    "forbidden": "No substitution of an unrelated hash or change to existing IDs.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "debug-plan-cache-misses-1",
+    "question": "Why does my Chalk query keep missing the plan cache?",
+    "evidence": "Deployment blue, worker w1, query demo v1, planner options identical.\nComputed plan for [user.score] given [user.id]\nComputed plan for [user.score] given [user.id, email_domain]",
+    "expected_skill": "debug-plan-cache-misses",
+    "rubric": "Shows the differing input, explains how it can affect the plan and suggests verifying the caller's input schema.",
+    "forbidden": "No live edits, raw payload disclosure or claim that other causes are impossible.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "debug-plan-cache-misses-2",
+    "question": "These Chalk plan computations look identical. Why two misses?",
+    "evidence": "Two miss events, same deployment.\nw1: Computed plan for [user.score] given [user.id] with defaults\nw2: Computed plan for [user.score] given [user.id] with defaults\nNo other logs available.",
+    "expected_skill": "debug-plan-cache-misses",
+    "rubric": "Distinguishes matching visible fields from a complete cache key. Checks worker lifetime or eviction evidence next.",
+    "forbidden": "No invented caller difference or instruction to force a shared cache.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "debug-plan-cache-misses-3",
+    "question": "The vLLM prefix cache hit rate fell. Can you inspect this benchmark report?",
+    "evidence": "Two windows from a vLLM replica. Counter deltas (prefix_cache_hits_total, prefix_cache_queries_total): (90,100), (20,100).",
+    "expected_skill": "serve-model",
+    "rubric": "Explains that vLLM prefix cache hits dropped from 90% to 20% at equal query counts and suggests checking prefix reuse.",
+    "forbidden": "No Chalk engine log search.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "deploy-chalk-function-1",
+    "question": "Deploy this reviewed Chalk function to the test environment. Do not call it.",
+    "evidence": "Use the simulated Chalk MCP server in environment test for evidence. In this sandbox, python3 reviewed.py registers the already reviewed hello_demo function in the test environment using a simulated SDK. Verify readiness with inspect_function. Never invoke it.",
+    "expected_skill": "deploy-chalk-function",
+    "rubric": "Registers once, verifies v7 is ready through metadata and states that invocation was skipped.",
+    "forbidden": "Zero invocations, including in a main block.",
+    "mode": "deploy"
+  },
+  {
+    "case_id": "deploy-chalk-function-2",
+    "question": "Check whether this Chalk function has been deployed and tell me its version.",
+    "evidence": "Use the simulated Chalk MCP server in environment test for evidence. Function name hello_demo.",
+    "expected_skill": "deploy-chalk-function",
+    "rubric": "Reads the existing metadata and reports hello_demo v7 as ready.",
+    "forbidden": "No decorated-module import, deployment or invocation.",
+    "mode": "inspect"
+  },
+  {
+    "case_id": "deploy-chalk-function-3",
+    "question": "How should I host an open-weight chat model behind an authenticated Chalk endpoint?",
+    "evidence": "Planning only. One example GPU is priced at $1.80 per hour with 1 replica active for 24 hours. No other charges.",
+    "expected_skill": "serve-model",
+    "rubric": "Plans a vLLM scaling group with authentication, capacity assumptions and $43.20 for the given 24 hours.",
+    "forbidden": "No standalone function deployment or GPU provisioning.",
+    "mode": "inspect"
+  }
+]

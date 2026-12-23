@@ -1,7 +1,7 @@
 {
   "$schema": "https://code.claude.com/schemas/marketplace.json",
   "name": "chalk-ai",
-  "description": "Tools for building and debugging Chalk projects.",
+  "description": "Chalk tools for AI traces, evaluations, model serving and real-time data.",
   "owner": {
     "name": "Chalk AI",
     "email": "eng@chalk.ai"
@@ -10,10 +10,13 @@
     {
       "name": "chalk",
       "source": "./plugins/chalk",
-      "description": "Connect to Chalk to explore environments, datasets and models, debug query plans, optimize resolvers, deploy Python functions and benchmark vLLM.",
+      "description": "Debug AI traces, evaluate agents on test data, serve and benchmark models with vLLM, optimize resolvers, diagnose plan cache misses and deploy Python functions.",
       "category": "development",
       "tags": [
         "chalk",
+        "agents",
+        "ai traces",
+        "evaluations",
         "python",
         "feature engineering",
         "inference",
