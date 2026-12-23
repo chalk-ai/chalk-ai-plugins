@@ -13,9 +13,11 @@ You can also ask about pasted code or redacted logs without connecting.
 | Agents | Which cases got worse between these two runs? | Compare matched cases and separate score changes from task and scorer errors. |
 | Agents | Prepare this Python function for deployment. | [Review the code and deployment steps](skills/deploy-chalk-function/SKILL.md) before uploading anything. |
 | Models | How can I serve this model on Chalk? | [Plan an authenticated vLLM endpoint](skills/serve-model/SKILL.md) and check available GPUs and cost. |
+| Models | What changed in this vLLM benchmark? | [Interpret throughput, prefix cache reuse and cost](skills/serve-model/SKILL.md) from the supplied counters. |
+| Models | My deployment timed out. Should I retry? | [Check the existing scaling group](skills/serve-model/SKILL.md) for readiness, ongoing cost and when to check again. |
 | Models | Estimate my cost per million tokens. | Use supplied measurements or run an approved benchmark against an isolated endpoint. |
 | Data | Which dataset revision did we use? | Look up dataset metadata and check the evaluation definition with the SDK. |
-| Data | Why does this resolver fail static acceleration? | [Inspect the code and suggest a rewrite](skills/accelerate-python-resolvers/SKILL.md). |
+| Data | Why does this resolver fail static acceleration? | [Diagnose the blocker and check that a rewrite preserves behavior](skills/accelerate-python-resolvers/SKILL.md). |
 | Data | Why does my query keep missing the plan cache? | [Compare inputs and planner options](skills/debug-plan-cache-misses/SKILL.md) across two requests. |
 
 ## Install

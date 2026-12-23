@@ -1,22 +1,62 @@
 ---
 name: serve-model
-description: Deploy an open-weight model on Chalk GPUs with an authenticated vLLM endpoint, troubleshoot readiness, benchmark throughput or estimate cost per token. Use for model serving, GPU sizing and hosted API comparisons.
+description: Analyze vLLM benchmark reports, throughput, prefix cache hit rates and cost per million requests or tokens, including from pasted metrics alone. Use for Chalk GPU sizing, serving open-weight models on authenticated endpoints, scaling groups, deployment timeouts and readiness checks.
 ---
 
 # Serve a model on Chalk with vLLM
 
-Choose the requested outcome first. For a plan or estimate, use supplied
-measurements and state assumptions. For a running service, use a scaling
-group. For a benchmark, prefer an isolated test endpoint. Never start load
-as a side effect of deploying a model.
+## Choose the task
+
+- **Existing measurements or a cost estimate.** Use the supplied numbers
+  directly. No deployment, log search or new load is needed.
+- **Deployment timeout or stalled readiness.** Inspect the existing scaling
+  group first. Follow the recovery steps below before considering a retry.
+- **New deployment or benchmark.** Use a scaling group for persistent
+  serving and an isolated endpoint for load tests. Deploying a model
+  does not authorize benchmarking it.
+
+## Interpret a vLLM report
+
+Use counter deltas for the same replica and time window. Flag counter
+resets. Divide successful requests, prompt tokens and generated tokens
+by elapsed seconds separately. Missing counters mean that metric is
+unknown. The bundled script can print zero for an absent counter, so
+confirm the raw series exists before interpreting a zero.
+
+Compute prefix cache hit rate as the change in cache hits divided by the
+change in cache queries when both are present and the denominator is
+positive. Compare query volumes and check for changes in shared prompt
+prefixes, replica routing or restarts. This cache reuses model inputs.
+Chalk query plan logs won't explain its hit rate.
+
+For unit cost, divide the total hourly charge across replicas by the
+successful requests or tokens served in a billed hour. Multiply by the
+requested unit size. State whether the rate is sustained or a peak and
+include idle time. Keep request, input-token and output-token costs separate.
+
+## Recover from a deployment timeout
+
+1. Use `inspect_scaling_group` for the target environment and group. Report
+   the revision, ready versus desired replicas, latest event and any missing
+   evidence. A client timeout can leave resources running and billable.
+2. If startup is progressing, keep the same revision. Give a bounded next
+   check, for example recheck once in two minutes or sooner if the approved
+   budget expires. If ready, verify health. If unchanged, stop polling and
+   inspect the relevant event or logs for scheduling, image pull, model
+   access, GPU memory, port or readiness probe failures.
+3. Retry only after confirming the previous attempt failed or stopped,
+   fixing the cause and confirming authorization. Avoid a duplicate group.
+   For rollback, restore the approved prior configuration. Delete only with
+   explicit approval for the identified group and associated volumes, then
+   verify removal.
+
+## Serve a model
 
 Confirm the team and environment, model and license, image and model
 revisions, GPU availability, context length and cost ceiling. Budget for
 startup and idle replicas. Get approval for the exact resources, duration
 and cleanup plan before incurring charges. Without an authenticated SDK
 or CLI, provide code and a verification plan only.
-
-## Serve a model
 
 1. Check for an existing endpoint with Chalk MCP `list_scaling_groups` and
    `inspect_scaling_group` by `name` or `id`. A model registry entry alone
@@ -58,17 +98,14 @@ if __name__ == "__main__":
    If authorized, send one short synthetic request to `/v1/chat/completions`
    for a chat model. Verify the model ID and a valid response. Keep tokens
    out of URLs, commands and output. Never disable authentication to probe.
-4. On timeout inspect the group before retrying. Check scheduling capacity,
-   image pulls, model access, GPU memory, port and readiness path. A timeout
-   can leave a billable group running. Report its name, revision, endpoint,
-   health, replica bounds and estimated hourly cost. This example keeps one
-   GPU running. For rollback restore the approved prior configuration.
-   Only with explicit deletion approval for the identified group and its
-   associated volumes, call `group.delete()` and verify removal.
+4. Report the endpoint, revision, health, replica bounds and estimated
+   hourly cost. This example keeps one GPU running. For timeouts use the
+   recovery steps above.
 
 ## Benchmark a model
 
-Agree on maximum concurrency, duration and budget before generating load.
+Confirm the endpoint, environment, maximum concurrency, duration, budget
+and cleanup plan before generating load. Get approval before starting compute.
 Use synthetic data. Point the benchmark at a single isolated replica so
 concurrent traffic and load balancing cannot skew its counters.
 
