@@ -23,7 +23,9 @@ def parse(client, events, skills):
             raise RuntimeError("Unexpected Claude skill inventory")
     for e in events:
         if client == "claude":
-            content = e.get("message", {}).get("content", [])
+            # System notifications can carry a plain string alongside successful tool events.
+            message = e.get("message")
+            content = message.get("content", []) if isinstance(message, dict) else []
             for b in content if isinstance(content, list) else []:
                 if b.get("type") == "tool_use" and b["name"] == "Skill":
                     calls[b["id"]] = b["input"]["skill"].removeprefix("chalk:")

@@ -114,5 +114,8 @@ marketplace installation, OAuth flow or LSP is exercised.
 
 [Result datasets](https://docs.chalk.ai/docs/evaluations/results) retain
 the answer, observed skills, recorded actions, CLI version and sandbox ID
-for successful tasks. A zero is a scored miss. A missing score, task error
-or failed run makes the comparison incomplete and the runner exits nonzero.
+for successful tasks. The report resolves scalar score columns such as
+`scorer_<id>` through the evaluation's pinned function versions and reads
+the judge's named score and error columns. A zero is a scored miss.
+The runner exits nonzero if any score is missing, a task raises an error,
+or a run fails.

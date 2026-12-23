@@ -116,6 +116,32 @@ class TestEvaluations(unittest.TestCase):
                 run.report(state, cases)
             self.assertEqual(definitions.return_value.run.call_count, 4)
 
+    def test_scalar_scorer_columns(self):
+        # The scalar scores are keyed by scorer ID. The judge returns a named struct.
+        row = {
+            "scorer_b": 1,
+            "scorer_b_error": None,
+            "scorer_a": 0,
+            "scorer_a_error": None,
+            "test-quality_value": 1,
+            "test-quality_error": None,
+        }
+        scorers = [
+            SimpleNamespace(id="a", function_version_id="route"),
+            SimpleNamespace(id="b", function_version_id="safe-actions"),
+            SimpleNamespace(id="c", function_version_id="quality"),
+        ]
+        with (
+            patch.object(cc.Evaluation, "from_id", return_value=SimpleNamespace(scorers=scorers)),
+            patch.object(cc.RemoteFunction, "from_version_id") as lookup,
+        ):
+            lookup.side_effect = lambda v: SimpleNamespace(
+                version_info=SimpleNamespace(function_name=f"test-{v}")
+            )
+            stems = run.score_columns("evaluation", row)
+            self.assertEqual(stems, {"test-route": "scorer_a", "test-safe-actions": "scorer_b"})
+            self.assertEqual(lookup.call_count, 2)
+
     def test_resume_only_empty_suite(self):
         with (
             tempfile.TemporaryDirectory() as temp,
@@ -251,6 +277,7 @@ class TestEvaluations(unittest.TestCase):
                     "content": [{"type": "tool_result", "tool_use_id": "1", "is_error": True}]
                 },
             },
+            {"type": "system", "message": "Shell status update"},
             {"type": "result", "subtype": "success", "result": "serve-model"},
         ]
         self.assertEqual(parse("claude", events, docs)["skills"], [])

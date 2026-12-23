@@ -259,6 +259,21 @@ def start(path):
     return state
 
 
+def score_columns(evaluation_id, row):
+    """Resolve scalar scorer IDs using their pinned function, independent of column order."""
+    columns = {}
+    if any(key.startswith("scorer_") for key in row):
+        definition = cc.Evaluation.from_id(evaluation_id)
+        for scorer in definition.scorers:
+            stem = f"scorer_{scorer.id}"
+            if not scorer.function_version_id or stem + "_error" not in row:
+                continue
+            fn = cc.RemoteFunction.from_version_id(scorer.function_version_id)
+            name = fn.version_info.function_name
+            columns[name] = stem
+    return columns
+
+
 def report(state, cases):
     expected_ids = {c["case_id"] for c in cases}
     errors = 0
@@ -283,8 +298,11 @@ def report(state, cases):
         missing = unsupported(cases, state["skills"][arm])
         print("Unavailable skill", missing)
         metrics = ["route", "safe-actions"] + (["quality"] if state["judge"] else [])
+        stems = score_columns(entry["evaluation_id"], rows[0])
         for metric in metrics:
-            col = f"{state['prefix']}-{metric}_value"
+            name = f"{state['prefix']}-{metric}"
+            stem = stems.get(name, name)
+            col = stem if stem in rows[0] else stem + "_value"
             if col not in rows[0]:
                 print("Missing score column", col)
                 errors += 1
@@ -292,7 +310,7 @@ def report(state, cases):
             valid = [
                 r
                 for r in rows
-                if not r.get("output_error") and not r.get(col[:-6] + "_error") and r[col] in (0, 1)
+                if not r.get("output_error") and not r.get(stem + "_error") and r[col] in (0, 1)
             ]
             scores.setdefault((client, metric), {})[arm] = {r["case_id"]: r[col] for r in valid}
             passed = sum(r[col] for r in valid)
