@@ -20,6 +20,7 @@ import tasks
 
 ROOT = Path(__file__).resolve().parent
 CLIENTS = ("claude", "codex")
+BUILD_TIMEOUT_SECONDS = 30 * 60
 
 
 def git(*args):
@@ -137,7 +138,7 @@ def deploy_scorers(prefix, judge, provider):
         scorer = cc.RemoteFunction(
             f, name=f"{prefix}-{f.__name__.replace('_', '-')}", min_replicas=0, target_queue_depth=1
         )
-        scorer.deploy()
+        scorer.deploy(build_timeout=BUILD_TIMEOUT_SECONDS)
         scorers.append(scorer)
     if judge:
         os.environ.update(
@@ -147,6 +148,7 @@ def deploy_scorers(prefix, judge, provider):
         )
         from quality import judge as quality_scorer
 
+        quality_scorer.deploy(build_timeout=BUILD_TIMEOUT_SECONDS)
         scorers.append(quality_scorer)
     return scorers
 
@@ -199,7 +201,7 @@ def prepare(args, cases, revisions, staged, inventories):
     save(path, state)
     scorers = deploy_scorers(prefix, args.judge, args.judge_provider)
     for arm, sha in revisions.items():
-        built = image_recipe(staged / arm).build(materialize=True)
+        built = image_recipe(staged / arm).build(materialize=True, timeout=BUILD_TIMEOUT_SECONDS)
         for client in CLIENTS:
             model = getattr(args, client + "_model")
             name = f"{prefix}-{arm}-{client}"
@@ -223,7 +225,7 @@ def prepare(args, cases, revisions, staged, inventories):
                 retries=0,
                 call_timeout=330,
             )
-            task.deploy()
+            task.deploy(build_timeout=BUILD_TIMEOUT_SECONDS)
             definition = cc.Evaluation.create(
                 name, dataset=dataset, task=task, scorers=scorers, suite_id=suite.id
             )

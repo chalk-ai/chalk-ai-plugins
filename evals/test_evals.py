@@ -81,6 +81,11 @@ class TestEvaluations(unittest.TestCase):
             dataset.return_value.upload.assert_called_once()
             self.assertEqual(recipe.call_count, 2)
             self.assertEqual(functions.return_value.deploy.call_count, 6)
+            for call in functions.return_value.deploy.call_args_list:
+                self.assertEqual(call.kwargs["build_timeout"], 1800)
+            self.assertEqual(recipe.return_value.build.call_count, 2)
+            for call in recipe.return_value.build.call_args_list:
+                self.assertEqual(call.kwargs["timeout"], 1800)
             self.assertEqual(definitions.call_count, 4)
             for call in definitions.call_args_list:
                 self.assertIs(call.kwargs["dataset"], revision)

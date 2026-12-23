@@ -61,7 +61,9 @@ any evaluation runs. Once the selected credentials are ready, launch the
 prepared definitions with `uv run evals/run.py --start evals/runs/comparison.json`.
 Keep the adjacent `.started` file. It prevents a second launch after a timeout.
 
-The runner saves the suite, dataset revision and run IDs as it submits work,
+The runner allows 30 minutes for each sandbox image build and each explicit
+task or scorer image deployment. The per-session lifetime remains six minutes.
+It saves the suite, dataset revision and run IDs as it submits work,
 then waits for results. An existing state path is rejected. If interrupted,
 use the same checkout and environment to read completed or pending runs.
 
