@@ -172,14 +172,17 @@ class TestEvaluations(unittest.TestCase):
             for base in ("https://api.chalk.ai/v1/router", ""):
                 client.invoke("claude", "test", "q", "e", False, base)
                 env = command.call_args.kwargs["env"]
+                self.assertNotIn("CLAUDE_CODE_EFFORT_LEVEL", env)
+                self.assertNotIn("CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING", env)
+                self.assertNotIn("MAX_THINKING_TOKENS", env)
                 if base:
+                    self.assertEqual(env["ANTHROPIC_BASE_URL"], base)
                     self.assertEqual(env["ANTHROPIC_CUSTOM_HEADERS"], "X-Chalk-Env-Id: test-env")
-                    self.assertEqual(env["CLAUDE_CODE_EFFORT_LEVEL"], "auto")
-                    self.assertEqual(env["MAX_THINKING_TOKENS"], "0")
+                    self.assertEqual(env["ANTHROPIC_AUTH_TOKEN"], "fake")
                     self.assertNotIn("ANTHROPIC_API_KEY", env)
                 else:
-                    self.assertNotIn("CLAUDE_CODE_EFFORT_LEVEL", env)
-                    self.assertNotIn("MAX_THINKING_TOKENS", env)
+                    self.assertNotIn("ANTHROPIC_BASE_URL", env)
+                    self.assertEqual(env["ANTHROPIC_API_KEY"], "fake")
 
     def test_codex_uses_only_the_mock_server(self):
         def simulate(command, **kwargs):
@@ -191,7 +194,11 @@ class TestEvaluations(unittest.TestCase):
                 config["model_providers"]["evaluation"]["http_headers"],
                 {"X-Chalk-Env-Id": "test-env"},
             )
-            self.assertEqual(config["model_reasoning_effort"], "none")
+            provider = config["model_providers"]["evaluation"]
+            self.assertEqual(provider["wire_api"], "responses")
+            self.assertEqual(provider["base_url"], "https://api.chalk.ai/v1/router")
+            self.assertNotIn("model_reasoning_effort", config)
+            self.assertNotIn("model_supports_reasoning_summaries", config)
             self.assertEqual(set(config["mcp_servers"]), {"chalk"})
             mock = config["mcp_servers"]["chalk"]
             self.assertEqual(mock["default_tools_approval_mode"], "approve")
@@ -213,7 +220,7 @@ class TestEvaluations(unittest.TestCase):
             skill.write_text("# test")
             client.invoke(
                 "codex",
-                "openai/gpt-6.1-terra",
+                "openai/gpt-6.3-astra",
                 "question",
                 "evidence",
                 False,

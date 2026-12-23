@@ -38,10 +38,16 @@ at `https://api.chalk.ai/v1/router` for both clients. Set `--gateway-url`
 to the endpoint shown by `chalk router status` for other Chalk API hosts.
 The runner uses the suite's environment ID in the gateway request header.
 Use a scoped gateway key and select exact model IDs from `chalk router model list`
-with `--claude-model` and `--codex-model`. For connections that translate to
-Chat Completions, the gateway profile omits Claude thinking and effort fields
-and sets GPT-6.1 Terra reasoning to `none` so tool calls work. Both revisions
-use identical client settings. Direct provider runs keep their native defaults.
+with `--claude-model` and `--codex-model`.
+
+For Claude Opus 5.6 and GPT-6.3 Astra, select connections that preserve
+the native API on every hop. Claude Code appends `/v1/messages` to the
+gateway URL. Codex uses OpenAI Responses at `/responses`. Both clients
+keep their default reasoning settings on both revisions. Check the provider
+kinds with `chalk router connection list` before launching. An
+`openai-compatible` connection to a second gateway can translate these
+requests to Chat Completions, which can reject Claude's `output_config`
+or GPT-6.3's tool calls with reasoning enabled.
 
 **A submission requests 72 billable client sessions.** It also builds two
 images and deploys task and scorer functions configured to scale to zero.
@@ -54,7 +60,7 @@ Omit `--judge` to measure routing and actions alone.
 ```sh
 mkdir -p evals/runs
 uv run evals/run.py --base origin/main --candidate HEAD \
-  --claude-model claude-opus-5-6 --codex-model gpt-6.1-terra \
+  --claude-model claude-opus-5-6 --codex-model gpt-6.3-astra \
   --judge openai/gpt-6.2-sol --submit evals/runs/comparison.json
 ```
 

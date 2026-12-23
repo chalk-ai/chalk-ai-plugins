@@ -93,10 +93,6 @@ def invoke(client, model, question, evidence, deployment, base_url):
                 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
             )
             if gateway_env:
-                # The gateway's Chat Completions translation rejects thinking and output_config.
-                env["CLAUDE_CODE_EFFORT_LEVEL"] = "auto"
-                env["CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING"] = "1"
-                env["MAX_THINKING_TOKENS"] = "0"
                 env["ANTHROPIC_AUTH_TOKEN"] = os.environ["ANTHROPIC_API_KEY"]
                 env["ANTHROPIC_CUSTOM_HEADERS"] = f"X-Chalk-Env-Id: {gateway_env}"
             else:
@@ -142,12 +138,6 @@ def invoke(client, model, question, evidence, deployment, base_url):
                 'approval_policy="never"',
                 'web_search="disabled"',
                 'model_provider="evaluation"',
-                # Terra requires explicit "none" for tools via the Chat Completions bridge.
-                *(
-                    ['model_reasoning_effort="none"', "model_supports_reasoning_summaries=true"]
-                    if gateway_env and model.split("/")[-1] == "gpt-6.1-terra"
-                    else []
-                ),
                 "[features]",
                 "multi_agent=false",
                 "[model_providers.evaluation]",
