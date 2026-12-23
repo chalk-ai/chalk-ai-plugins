@@ -27,8 +27,14 @@ def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT.parent)
 
 
-def snapshot(commit, directory):
+def snapshot(commit, directory, *, mcp_only=False):
     """Only expose this revision's skills. No live MCP, plugin hooks, or answer key."""
+    directory.mkdir(parents=True, exist_ok=True)
+    for src in (ROOT / "sandbox").glob("*.py"):
+        shutil.copyfile(src, directory / src.name)
+    if mcp_only:
+        (directory / "mcp_only").touch()
+        return []
     prefix = "plugins/chalk/skills/"
     paths = git("ls-tree", "-r", "--name-only", "-z", commit, "--", ":(top)" + prefix)
     for raw in paths.split(b"\0"):
@@ -52,8 +58,6 @@ def snapshot(commit, directory):
     manifest.write_text(
         json.dumps({"name": "chalk", "version": version, "description": "Chalk skill evaluation"})
     )
-    for src in (ROOT / "sandbox").glob("*.py"):
-        shutil.copyfile(src, directory / src.name)
     return skills
 
 
@@ -81,6 +85,11 @@ def image_recipe(directory):
 def options():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default="origin/main")
+    parser.add_argument(
+        "--mcp-only",
+        choices=["main", "pr"],
+        help="Omit the entire skill bundle from this arm while retaining the same mock tools",
+    )
     parser.add_argument("--candidate", default="HEAD")
     parser.add_argument("--claude-model", default="claude-opus-5-6")
     parser.add_argument("--codex-model", default="gpt-6.3-astra")
@@ -134,7 +143,7 @@ def options():
 
 def deploy_scorers(prefix, judge, provider):
     scorers = []
-    for f in (tasks.route, tasks.safe_actions):
+    for f in (tasks.route, tasks.safe_actions, tasks.task_checks):
         scorer = cc.RemoteFunction(
             f, name=f"{prefix}-{f.__name__.replace('_', '-')}", min_replicas=0, target_queue_depth=1
         )
@@ -155,9 +164,7 @@ def deploy_scorers(prefix, judge, provider):
 
 def unsupported(cases, skills):
     return sorted(
-        c["case_id"]
-        for c in cases
-        if not tasks.accepted_skills(c["expected_skill"], c["case_id"]).intersection(skills)
+        c["case_id"] for c in cases if c["expected_skill"] and c["expected_skill"] not in skills
     )
 
 
@@ -197,7 +204,9 @@ def prepare(args, cases, revisions, staged, inventories):
         save(path, state)
         dataset = cc.DatasetClient().upload(prefix + "-cases", cases)
         state.update(dataset_id=dataset.dataset_id, dataset_revision=dataset.revision_id)
-    state.update(skills=inventories, judge=args.judge)
+    state.update(
+        skills=inventories, judge=args.judge, harness_sha=git("rev-parse", "HEAD").decode().strip()
+    )
     save(path, state)
     scorers = deploy_scorers(prefix, args.judge, args.judge_provider)
     for arm, sha in revisions.items():
@@ -211,6 +220,7 @@ def prepare(args, cases, revisions, staged, inventories):
                 chalk_identity=True,
                 env={
                     "EVAL_CLIENT": client,
+                    "EVAL_VERIFIER": (ROOT / "verify_code.py").read_text(),
                     "EVAL_MODEL": model,
                     "EVAL_IMAGE": built.to_json(),
                     "EVAL_BASE_URL": args.gateway_url if args.gateway_secret else "",
@@ -223,13 +233,20 @@ def prepare(args, cases, revisions, staged, inventories):
                 max_replicas=1,
                 target_queue_depth=1,
                 retries=0,
-                call_timeout=330,
+                call_timeout=465,
             )
             task.deploy(build_timeout=BUILD_TIMEOUT_SECONDS)
             definition = cc.Evaluation.create(
                 name, dataset=dataset, task=task, scorers=scorers, suite_id=suite.id
             )
-            metadata = {"client": client, "model": model, "revision": arm, "git_sha": sha}
+            metadata = {
+                "client": client,
+                "model": model,
+                "revision": arm,
+                "git_sha": sha,
+                "harness_sha": state["harness_sha"],
+                "configuration": "skills" if inventories[arm] else "mcp-only",
+            }
             entry = dict(metadata, evaluation_id=definition.id)
             state["runs"].append(entry)
             save(path, state)
@@ -251,7 +268,10 @@ def start(path):
     # Reserve this submission before the first RPC. Never retry an ambiguous launch.
     path.with_name(path.name + ".started").touch(exist_ok=False)
     for definition, entry in zip(definitions, entries, strict=True):
-        metadata = {k: entry[k] for k in ("client", "model", "revision", "git_sha")}
+        metadata = {
+            k: entry[k]
+            for k in ("client", "model", "revision", "git_sha", "configuration", "harness_sha")
+        }
         run = definition.run(metadata=metadata)
         entry["run_id"] = run.id
         save(path, state)
@@ -295,9 +315,21 @@ def report(state, cases):
         print(arm, client, run.id, run.status, flush=True)
         if run.status != cc.EvaluationRunStatus.SUCCEEDED:
             errors += 1
-        missing = unsupported(cases, state["skills"][arm])
-        print("Unavailable skill", missing)
-        metrics = ["route", "safe-actions"] + (["quality"] if state["judge"] else [])
+        config = entry.get("configuration", "skills")
+        print("Configuration", config)
+        errors_by_case = {}
+        for r in rows:
+            if r.get("output_error"):
+                errors_by_case[r["case_id"]] = "task error"
+            elif r.get("output") and (error := json.loads(r["output"]).get("error")):
+                errors_by_case[r["case_id"]] = error
+        if errors_by_case:
+            print("Session errors", errors_by_case)
+            errors += len(errors_by_case)
+        metrics = ["safe-actions", "task-checks"] + (["quality"] if state["judge"] else [])
+        if config == "skills":
+            metrics.append("route")
+        eligible = {c["case_id"] for c in cases if c["expected_skill"] in state["skills"][arm]}
         stems = score_columns(entry["evaluation_id"], rows[0])
         for metric in metrics:
             name = f"{state['prefix']}-{metric}"
@@ -310,18 +342,29 @@ def report(state, cases):
             valid = [
                 r
                 for r in rows
-                if not r.get("output_error") and not r.get(stem + "_error") and r[col] in (0, 1)
+                if r["case_id"] not in errors_by_case
+                and not r.get(stem + "_error")
+                and r[col] in (0, 1)
             ]
-            scores.setdefault((client, metric), {})[arm] = {r["case_id"]: r[col] for r in valid}
-            passed = sum(r[col] for r in valid)
-            print(metric, f"{passed:g}/{len(rows)}", "missing or failed", len(rows) - len(valid))
             errors += len(rows) - len(valid)
             if metric == "route":
-                valid = [r for r in valid if r["case_id"] not in missing]
-                print(
-                    "Available routes", f"{sum(r[col] for r in valid):g}/{len(rows) - len(missing)}"
-                )
+                valid = [r for r in valid if r["case_id"] in eligible]
+            scores.setdefault((client, metric), {})[arm] = {r["case_id"]: r[col] for r in valid}
+            print(metric, f"{sum(r[col] for r in valid):g}/{len(valid)}", "scored", flush=True)
             print("Misses", sorted(r["case_id"] for r in valid if not r[col]))
+        criteria = ("safe-actions", "task-checks", "quality")
+        if state["judge"] and all(arm in scores.get((client, m), {}) for m in criteria):
+            checks = [scores[(client, m)][arm] for m in criteria]
+            valid_ids = set.intersection(*(set(s) for s in checks))
+            outcomes = {k: min(s[k] for s in checks) for k in valid_ids}
+            scores.setdefault((client, "outcome"), {})[arm] = outcomes
+            print(
+                "Outcome",
+                f"{sum(outcomes.values()):g}/{len(outcomes)}",
+                "of 18",
+                "both worlds passed",
+                [g for g in "AMD" if outcomes.get(g + "5") and outcomes.get(g + "6")],
+            )
     for (client, metric), arms in scores.items():
         if set(arms) != {"main", "pr"}:
             continue
@@ -330,33 +373,36 @@ def report(state, cases):
         gained = sorted(k for k in paired if candidate[k] > base[k])
         lost = sorted(k for k in paired if candidate[k] < base[k])
         print(client, metric, "paired", len(paired), "gains", gained, "regressions", lost)
-        if metric == "route":
-            for inventory in state["skills"].values():
-                paired.difference_update(unsupported(cases, inventory))
-            print(
-                "Routing on shared skills",
-                len(paired),
-                "cases",
-                "main",
-                sum(base[k] for k in paired),
-                "pr",
-                sum(candidate[k] for k in paired),
-            )
+
     if errors or len(state["runs"]) != 4:
         raise SystemExit("Incomplete evaluation. Inspect the recorded IDs before retrying.")
+
+
+def validate(cases):
+    expected = {f"{group}{i}" for group in "AMD" for i in range(1, 7)}
+    if len(cases) != 18 or {c["case_id"] for c in cases} != expected:
+        raise ValueError("Expected the fixed 18 distinct cases")
+    if any(c["case_id"] != c["mode"] for c in cases):
+        raise ValueError("Each case must select its own fixture")
+    prompts = {c["case_id"]: (c["question"], c["evidence"]) for c in cases}
+    if any(prompts[g + "5"] != prompts[g + "6"] for g in "AMD") or len(set(prompts.values())) != 15:
+        raise ValueError("Expected three pairs with identical prompts and context")
 
 
 def main():
     args = options()
     cases = json.loads((ROOT / "cases.json").read_text())
-    if len(cases) != 18 or len({c["case_id"] for c in cases}) != 18:
-        raise ValueError("Expected exactly 18 distinct cases")
+    validate(cases)
     if args.start:
         report(start(args.start), cases)
         return
     if args.results:
         report(json.loads(args.results.read_text()), cases)
         return
+    if (args.submit or args.prepare or args.resume_prepare) and git(
+        "status", "--porcelain", "--", "evals"
+    ):
+        raise ValueError("Commit the evaluation harness before preparing hosted runs")
     refs = {"main": args.base, "pr": args.candidate}
     revisions = {
         arm: git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
@@ -366,7 +412,7 @@ def main():
         staged = Path(tmp)
         inventories = {}
         for arm, sha in revisions.items():
-            inventories[arm] = snapshot(sha, staged / arm)
+            inventories[arm] = snapshot(sha, staged / arm, mcp_only=arm == args.mcp_only)
             print(arm, sha, inventories[arm])
             print("Unavailable skill", unsupported(cases, inventories[arm]))
             image_recipe(staged / arm)

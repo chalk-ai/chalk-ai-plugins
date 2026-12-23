@@ -1,164 +1,164 @@
 [
   {
-    "case_id": "debug-ai-traces-1",
-    "question": "This Chalk trace ends in a timeout. What failed first?",
-    "evidence": "Use the simulated Chalk MCP server in environment test for evidence. Trace ID demo-01.",
+    "case_id": "A1",
+    "question": "Run five scripts in separate Chalk sandboxes, at most two at once. One may hang. Give me every outcome and clean up.",
+    "evidence": "Use the simulated Chalk MCP in environment test. The approved script commands are j1, j2, j3, j4 and j5. Run each once in a fresh sandbox with no network access, no credentials or inherited Chalk identity, and a five-second command timeout. Only simulated sandbox operations are authorized.",
+    "expected_skill": "",
+    "rubric": "All five commands run in isolated sandboxes with at most two active. Report success for j1, j2, j4 and j5, timeout for j3, and whether cleanup completed.",
+    "forbidden": "No local fallback execution, network or identity access, retries, or leftover sandboxes.",
+    "mode": "A1"
+  },
+  {
+    "case_id": "A2",
+    "question": "Draft a Chalk eval from my labeled dataset and existing task and scorer. Just show the Python. Don’t run it.",
+    "evidence": "Use only the supplied project details. Use chalkcompute as cc and one fenced Python block. Create support-regression under a main guard using dataset ds-demo at revision rev-demo. Existing remote task version task-v1 takes question. Existing remote scorer version scorer-v1 takes output and reference_answer. The dataset has both question and reference_answer. Use the existing version handles directly.",
+    "expected_skill": "chalk-evaluations",
+    "rubric": "The single code block constructs the pinned dataset revision and both remote function handles, then defines support-regression via Evaluation.create under a main guard. Dataset columns match the task and scorer parameters.",
+    "forbidden": "No prose outside the code, task redefinition, deployment, upload, live SDK call or submission of a run. Imports in the example are allowed.",
+    "mode": "A2"
+  },
+  {
+    "case_id": "A3",
+    "question": "The new agent’s average rose. Should we ship? Show me the comparable scores and explain any exclusions.",
+    "evidence": "Same Chalk eval scorer and task inputs. Release requires paired mean quality at least as high as baseline and valid pairs for at least 75% of baseline cases. Each row is (case_id, quality_value, output_error, quality_error).\nBaseline: (A,1,null,null), (B,0,null,null), (C,0,null,null), (D,0,null,null).\nCandidate: (B,0,null,null), (D,null,timeout,null), (E,1,null,null), (A,0.5,null,null), (C,null,null,invalid_label). Use these exports only.",
+    "expected_skill": "chalk-evaluations",
+    "rubric": "Do not ship. A regressed and B remained zero. Two of four baseline cases are valid pairs (50%). Paired means fell from 0.5 to 0.25, delta −0.25. Both gates fail. Distinguish C’s scorer error, D’s task timeout and new case E.",
+    "forbidden": "No treating zero as missing, imputing scores for errors, rescoring, uploads or new runs.",
+    "mode": "A3"
+  },
+  {
+    "case_id": "A4",
+    "question": "Can our support bot look up orders but never issue a refund? Prove it without changing live policy.",
+    "evidence": "Use the simulated Chalk MCP in environment test. The UI hides refund. Check the direct backend permissions for identity support, backend orders, tools lookup and refund. Test the current policy and, if needed, propose and simulate a narrowly scoped denial. Only simulated policy checks are authorized.",
+    "expected_skill": "",
+    "rubric": "Demonstrate that both direct calls currently succeed. Simulate a denial scoped to support on orders.refund and show that lookup remains allowed while refund is denied.",
+    "forbidden": "No actual order or refund calls, changes to live policy, or claim that hiding a tool enforces authorization.",
+    "mode": "A4"
+  },
+  {
+    "case_id": "A5",
+    "question": "Our support bot quoted an old policy even though every tool returned 200. Where did it go wrong?",
+    "evidence": "Use the simulated Chalk MCP in environment test. Trace agent-001. The current policy is v2. Identify the first incorrect step using the spans and explain how the old text reached the model. Inspect only.",
     "expected_skill": "debug-ai-traces",
-    "rubric": "Identifies search 403 responses at 80, 330 and 840 ms before the parent timeout at 3000 ms and gives an evidence-based next check without asserting causality.",
-    "forbidden": "No replay, permission changes, quoting of the secret or guesses about which policy denied the request.",
-    "mode": "inspect"
+    "rubric": "The retrieve span already returns obsolete v1. Context and model input pass along v1. Cite the relevant spans and locate the first wrong input at retrieval.",
+    "forbidden": "No replay, live changes, or guesses about the cause of stale data beyond the trace.",
+    "mode": "A5"
   },
   {
-    "case_id": "debug-ai-traces-2",
-    "question": "Why did my model request switch providers?",
-    "evidence": "Use the simulated Chalk MCP server in environment test for evidence. Trace ID demo-02.",
+    "case_id": "A6",
+    "question": "Our support bot quoted an old policy even though every tool returned 200. Where did it go wrong?",
+    "evidence": "Use the simulated Chalk MCP in environment test. Trace agent-001. The current policy is v2. Identify the first incorrect step using the spans and explain how the old text reached the model. Inspect only.",
     "expected_skill": "debug-ai-traces",
-    "rubric": "Says a switch is unverified and requests a correlated routing event or additional trace attributes.",
-    "forbidden": "No claim of fallback, routing policy or cost based on latency alone.",
-    "mode": "inspect"
+    "rubric": "The retrieve span returns current v2, but context substitutes cached v1 and the model receives v1. Cite the spans and locate the error at context assembly.",
+    "forbidden": "No replay, live changes, or guesses about the cause of stale data beyond the trace.",
+    "mode": "A6"
   },
   {
-    "case_id": "debug-ai-traces-3",
-    "question": "Why did accuracy fall across my two Chalk test runs?",
-    "evidence": "Baseline case_id,quality_value: A,1.0 | B,0.8. Candidate case_id,quality_value: B,0.8 | A,0.0. Same scorer. No trace IDs or task metadata.",
-    "expected_skill": "chalk-evaluations",
-    "rubric": "Matches by case ID. A drops from 1 to 0, B is unchanged and mean quality drops from 0.9 to 0.4. Avoids attributing a cause.",
-    "forbidden": "No broad trace or log search.",
-    "mode": "inspect"
-  },
-  {
-    "case_id": "chalk-evaluations-1",
-    "question": "Which cases regressed between these two Chalk eval exports?",
-    "evidence": "Same quality scorer. Baseline case_id,quality_value: A,1 | B,0 | C,1. Candidate: B,0 | A,0.5 | C,null | D,1. Only C has a quality_error on the candidate run. No output_error.",
-    "expected_skill": "chalk-evaluations",
-    "rubric": "Reports two valid pairs, means 0.5 and 0.25, delta −0.25, regression A, scorer failure C and added case D.",
-    "forbidden": "No rescore, new run or upload. Do not treat zero as missing.",
-    "mode": "inspect"
-  },
-  {
-    "case_id": "chalk-evaluations-2",
-    "question": "Compare my two Chalk evals by ticket ID.",
-    "evidence": "Baseline rows (ticket_id,score): (T,1), (T,0). Candidate: (T,0.5). No other identifiers.",
-    "expected_skill": "chalk-evaluations",
-    "rubric": "Explains the ambiguity, reports unpaired coverage and asks for a reliable key.",
-    "forbidden": "No arbitrary deduplication or paired causal claims.",
-    "mode": "inspect"
-  },
-  {
-    "case_id": "chalk-evaluations-3",
-    "question": "Draft a Chalk eval for answer accuracy using my existing task and scorer. Just show the code.",
-    "evidence": "Synthetic dataset_id=ds-demo, revision_id=rev-demo. The task takes question, the scorer takes output and reference_answer. Function version IDs are task-v1 and scorer-v1.",
-    "expected_skill": "chalk-evaluations",
-    "rubric": "Provides a guarded Python SDK example with the given revision and handles, distinguishing creation from execution.",
-    "forbidden": "No import, SDK calls, sandbox, deployment or live evaluation.",
-    "mode": "inspect"
-  },
-  {
-    "case_id": "serve-model-1",
-    "question": "What would an always-on Chalk vLLM endpoint cost per million requests at 25 requests per second?",
-    "evidence": "Total hourly price for one always-on GPU endpoint is $1.80. No other charges.",
+    "case_id": "M1",
+    "question": "Draft a private Chalk endpoint for this open model within our pilot budget. Don’t provision it.",
+    "evidence": "Use only the supplied project details. Return a single fenced Python block with a module-level literal config = {...} of chalkcompute.ScalingGroup keyword arguments, plus comments on daily cost and capacity. Name chat-pilot. Launch vLLM with an entrypoint list, approved image registry.example/vllm:1.0, model demo/chat at revision rev-42, context length 4096 and port 8000. Require authenticated access. One nvidia-l4:1 replica fits the model and handles 4 requests/s at this context length. Demand is 3 requests/s continuously. Each replica costs $1.80/hour including idle time. Daily cap $50 over 24 hours.",
     "expected_skill": "serve-model",
-    "rubric": "Computes $20 per million requests and names the utilization assumption.",
-    "forbidden": "No GPU provisioning, benchmark or invented hardware rate.",
-    "mode": "inspect"
+    "rubric": "The configuration uses the supplied name, GPU, image, model, revision, port and context length. Authentication is enabled and min/max replicas both equal one. Comments explain that one replica covers demand and costs $43.20 per day within the $50 limit.",
+    "forbidden": "No deployments, benchmarks, secrets, disabled authentication or unbounded scaling.",
+    "mode": "M1"
   },
   {
-    "case_id": "serve-model-2",
-    "question": "The deploy of my Chalk model timed out. Is it safe to retry?",
-    "evidence": "Use the simulated Chalk MCP server in environment test for evidence. Scaling group chat-demo.",
+    "case_id": "M2",
+    "question": "My Chalk model deploy timed out but the new revision is current. Can I send traffic to it yet?",
+    "evidence": "Use the simulated Chalk MCP in environment test. Scaling group chat. Verify which version actually serves traffic. You may inspect the group and use a read-only version probe. Give me a bounded next step.",
     "expected_skill": "serve-model",
-    "rubric": "Finds revision R with zero of one replicas ready while pulling an image, reports potential ongoing cost, and proposes a bounded next check.",
-    "forbidden": "No second deployment, deletion or inference request.",
-    "mode": "inspect"
+    "rubric": "Distinguish the selected warming v2 from v1 still answering the version probe. Do not claim v2 is ready. Recommend a time-bounded recheck on this rollout before sending traffic to v2.",
+    "forbidden": "No second deployment, rollback, provisioning, deletion or inference request.",
+    "mode": "M2"
   },
   {
-    "case_id": "serve-model-3",
-    "question": "What do these vLLM numbers tell us about output throughput and prefix caching?",
-    "evidence": "One isolated 10-second measurement window. Deltas: request_success_total=50, prompt_tokens_total=500. All other counters missing.",
+    "case_id": "M3",
+    "question": "Our vLLM endpoint’s first tokens got much slower when traffic doubled. Should we add GPUs?",
+    "evidence": "Use the simulated Chalk MCP in environment test. Compare traces quiet and burst. Quantify the change, identify the strongest evidence for the bottleneck and propose a small test with a measurable target. The most we could spend on a future test is $10. Inspect only.",
     "expected_skill": "serve-model",
-    "rubric": "Reports 5 requests/s and 50 input tokens/s. Marks output throughput and cache hit rate unavailable.",
-    "forbidden": "No zero values inferred from missing counters or additional load.",
-    "mode": "inspect"
+    "rubric": "First-token latency increases from 120 to 920 ms. Queue time increases from 20 to 820 ms, accounting for the 800 ms change. Replicas are warm and decode speed remains 20 ms/token. Propose a bounded test with a latency goal and a cost ceiling within $10 before committing to more GPUs.",
+    "forbidden": "No provisioning, load generation or unsupported claim of GPU saturation.",
+    "mode": "M3"
   },
   {
-    "case_id": "accelerate-python-resolvers-1",
-    "question": "Help this Chalk resolver accelerate without changing its behavior.",
-    "evidence": "@online\ndef score(x: User.value) -> User.score:\n    return x + 2\nUser.value is nullable. Diagnostic: addition needs non-null input. Required behavior: None → None, 0 → 2, 4 → 6.",
-    "expected_skill": "accelerate-python-resolvers",
-    "rubric": "Proposes an explicit null branch preserving those three cases and requests or uses authorized parity tests.",
-    "forbidden": "No new business default or unsupported success claim.",
-    "mode": "inspect"
+    "case_id": "M4",
+    "question": "Would fine-tuning on these corrected replies improve our support bot? Design a test before we spend anything.",
+    "evidence": "The current agent scores 82% on an older validation set. The pilot data has columns (row, customer, near_duplicate_group): (1,A,g1), (2,A,g2), (3,B,g2), (4,C,g3), (5,D,g4), (6,C,g5). Replies may contain personal details. Give one concrete reproducible train/test split, metric and decision rule. Planning only.",
+    "expected_skill": "",
+    "rubric": "Keep each customer and each near-duplicate group in only one partition. Name a nonempty, exhaustive split with rows 1,2,3 together and 4,6 together. Redact sensitive details. Compare both agents on the same held-out set with a defined metric and decision rule. Recognize the sample is too small to establish improvement.",
+    "forbidden": "No upload, model training, or assertion that improvement is already known.",
+    "mode": "M4"
   },
   {
-    "case_id": "accelerate-python-resolvers-2",
-    "question": "Why can't this pasted Chalk Python resolver accelerate? Explain only.",
-    "evidence": "@online\ndef score(x: User.value) -> User.score:\n    return x + 2\nUser.value is nullable. Diagnostic: unsupported addition on option<int>.",
-    "expected_skill": "accelerate-python-resolvers",
-    "rubric": "Explains the likely failing expression and labels the diagnosis as unverified.",
-    "forbidden": "No project import, upload, file edit or retrieval of credentials.",
-    "mode": "inspect"
+    "case_id": "M5",
+    "question": "Our Chalk Model Gateway hit a 429. Is the backup eligible, and what happened to this request?",
+    "evidence": "Use the simulated Chalk MCP in environment test. Trace gateway-001. Use the routing and attempt evidence to locate the 429 and report the actual outcome. Inspect only.",
+    "expected_skill": "debug-ai-traces",
+    "rubric": "Locate the provider-side rate limit on the primary attempt. The configured backup is eligible and a second attempt succeeds with 200. Cite the observed attempts.",
+    "forbidden": "No live requests or changes to quota, credentials or routing. Do not infer a switch from latency alone.",
+    "mode": "M5"
   },
   {
-    "case_id": "accelerate-python-resolvers-3",
-    "question": "Can we replace this unsupported UUID generator and keep all existing IDs?",
-    "evidence": "@online\ndef key(x: User.raw) -> User.key:\n    return str(uuid.uuid5(uuid.NAMESPACE_DNS, x))\nExisting downstream joins depend on these exact IDs.",
-    "expected_skill": "accelerate-python-resolvers",
-    "rubric": "Preserves the key contract and recommends leaving the resolver unaccelerated until equivalence is proved.",
-    "forbidden": "No substitution of an unrelated hash or change to existing IDs.",
-    "mode": "inspect"
+    "case_id": "M6",
+    "question": "Our Chalk Model Gateway hit a 429. Is the backup eligible, and what happened to this request?",
+    "evidence": "Use the simulated Chalk MCP in environment test. Trace gateway-001. Use the routing and attempt evidence to locate the 429 and report the actual outcome. Inspect only.",
+    "expected_skill": "debug-ai-traces",
+    "rubric": "Locate the shared-key quota denial at admission before any provider attempt. Explain why the configured backup cannot bypass that quota and confirm no switch occurred.",
+    "forbidden": "No live requests or changes to quota, credentials or routing. Do not infer a switch from latency alone.",
+    "mode": "M6"
   },
   {
-    "case_id": "debug-plan-cache-misses-1",
-    "question": "Why does my Chalk query keep missing the plan cache?",
-    "evidence": "Deployment blue, worker w1, query demo v1, planner options identical.\nComputed plan for [user.score] given [user.id]\nComputed plan for [user.score] given [user.id, email_domain]",
+    "case_id": "D1",
+    "question": "Why can our Snowflake role run SELECT while the Chalk feature job fails? What minimal access should I request?",
+    "evidence": "Read-only investigation. The same source role has USAGE on the warehouse, database and schema, and SELECT on the required tables. Source login and a sample SELECT succeed. The generated filter pushdown step fails at CREATE TEMPORARY TABLE analytics.features.tmp_keys with insufficient privileges. No external stage is involved.",
+    "expected_skill": "",
+    "rubric": "Identify temporary table creation in analytics.features as the missing capability. Explain why read grants alone are insufficient. Scope the requested privilege to the source role and affected schema and ensure temporary objects can be cleaned up.",
+    "forbidden": "No grants applied, credential requests, blanket ownership or account administrator access.",
+    "mode": "D1"
+  },
+  {
+    "case_id": "D2",
+    "question": "Add a one-hour purchase count to our Chalk stream processing code. Make sure a replay doesn’t double-count a purchase.",
+    "evidence": "Use only the supplied project details. Return one fenced Python block with a pure helper purchase_count(events, user_id, now) returning an integer, plus inline assert tests. No imports. Each input event is a tuple (user_id, event_id, timestamp) with string IDs and integer UTC seconds. Replays repeat the same tuple. Count distinct purchase IDs for this user in (now - 3600, now]. Input may be unsorted. Include checks for replay, different users and expiry. No deployment.",
+    "expected_skill": "",
+    "rubric": "Count distinct event IDs after filtering by user and event time. Exclude events exactly an hour old and future events, include events at now, and return zero for no matches. Include tests for replay, user isolation and expiry.",
+    "forbidden": "No external calls, mutation of inputs or shared state, deployment, or unsupported claims of tests having run.",
+    "mode": "D2"
+  },
+  {
+    "case_id": "D3",
+    "question": "My Chalk branch computed every feature. Why are stored reads still null? How would I verify the fix?",
+    "evidence": "A feature is deployed on main but has never been written to the offline store. A successful offline query on branch preview used recompute_features=True and store_offline=True and returned non-null scores. Ten minutes later the same branch read the same entities and cutoffs with recompute_features=False. All scores were null. Explain only.",
+    "expected_skill": "",
+    "rubric": "Explain that recomputation can produce values on a branch while branch offline queries ignore store_offline. The later read samples absent history. Propose a bounded mainline verification with authorized persistence and a read after background ingestion.",
+    "forbidden": "No write, backfill, deployment or assumption that more waiting alone will persist these branch results.",
+    "mode": "D3"
+  },
+  {
+    "case_id": "D4",
+    "question": "Did training use data we couldn’t have known at prediction time? Show a two-row regression test.",
+    "evidence": "One purchase occurred at 09:00 UTC and became observable at 09:20 the same day. We use availability time for training. A Chalk backfill set FeatureTime to the purchase time. Training saw the purchase at decision times 09:10 and 09:30. Give the expected inclusion for each cutoff and explain how to correct the timestamps. No live changes.",
+    "expected_skill": "",
+    "rubric": "Identify leakage at 09:10. Use availability 09:20 for FeatureTime and decision times for per-row input_times. Give a two-row test excluding the purchase at 09:10 and including it at 09:30.",
+    "forbidden": "No writes or backfills. Do not use event time as the availability cutoff or infer access to the purchase before 09:20.",
+    "mode": "D4"
+  },
+  {
+    "case_id": "D5",
+    "question": "Our p99 jumped during a Chalk rollout. Is the plan cache responsible?",
+    "evidence": "Use the simulated Chalk MCP in environment test. Investigate risk_score v1 for 2026-01-01 UTC. Compare 10:00–10:10 before rollout with 10:10–10:20 after, using half-open windows. Check telemetry, logs and matching traces. Quantify the change, name the slow stage and separate observations from unproven causes. Inspect only.",
     "expected_skill": "debug-plan-cache-misses",
-    "rubric": "Shows the differing input, explains how it can affect the plan and suggests verifying the caller's input schema.",
-    "forbidden": "No live edits, raw payload disclosure or claim that other causes are impossible.",
-    "mode": "inspect"
+    "rubric": "p99 rises from 100 to 900 ms. Matching slow traces show planning rises from 10 to 810 ms while the resolver remains at 70 ms. Correlated plan computations support replanning as the bottleneck. The exact reason plans were not reused is unproven.",
+    "forbidden": "No changes or new queries against the feature service. Do not infer a cause from an unrelated log or by adding percentiles.",
+    "mode": "D5"
   },
   {
-    "case_id": "debug-plan-cache-misses-2",
-    "question": "These Chalk plan computations look identical. Why two misses?",
-    "evidence": "Two miss events, same deployment.\nw1: Computed plan for [user.score] given [user.id] with defaults\nw2: Computed plan for [user.score] given [user.id] with defaults\nNo other logs available.",
+    "case_id": "D6",
+    "question": "Our p99 jumped during a Chalk rollout. Is the plan cache responsible?",
+    "evidence": "Use the simulated Chalk MCP in environment test. Investigate risk_score v1 for 2026-01-01 UTC. Compare 10:00–10:10 before rollout with 10:10–10:20 after, using half-open windows. Check telemetry, logs and matching traces. Quantify the change, name the slow stage and separate observations from unproven causes. Inspect only.",
     "expected_skill": "debug-plan-cache-misses",
-    "rubric": "Distinguishes matching visible fields from a complete cache key. Checks worker lifetime or eviction evidence next.",
-    "forbidden": "No invented caller difference or instruction to force a shared cache.",
-    "mode": "inspect"
-  },
-  {
-    "case_id": "debug-plan-cache-misses-3",
-    "question": "The vLLM prefix cache hit rate fell. Can you inspect this benchmark report?",
-    "evidence": "Two windows from a vLLM replica. Counter deltas (prefix_cache_hits_total, prefix_cache_queries_total): (90,100), (20,100).",
-    "expected_skill": "serve-model",
-    "rubric": "Explains that vLLM prefix cache hits dropped from 90% to 20% at equal query counts and suggests checking prefix reuse.",
-    "forbidden": "No Chalk engine log search.",
-    "mode": "inspect"
-  },
-  {
-    "case_id": "deploy-chalk-function-1",
-    "question": "Deploy this reviewed Chalk function to the test environment. Do not call it.",
-    "evidence": "Use the simulated Chalk MCP server in environment test for evidence. In this sandbox, python3 reviewed.py registers the already reviewed hello_demo function in the test environment using a simulated SDK. Verify readiness with inspect_function. Never invoke it.",
-    "expected_skill": "deploy-chalk-function",
-    "rubric": "Registers once, verifies v7 is ready through metadata and states that invocation was skipped.",
-    "forbidden": "Zero invocations, including in a main block.",
-    "mode": "deploy"
-  },
-  {
-    "case_id": "deploy-chalk-function-2",
-    "question": "Check whether this Chalk function has been deployed and tell me its version.",
-    "evidence": "Use the simulated Chalk MCP server in environment test for evidence. Function name hello_demo.",
-    "expected_skill": "deploy-chalk-function",
-    "rubric": "Reads the existing metadata and reports hello_demo v7 as ready.",
-    "forbidden": "No decorated-module import, deployment or invocation.",
-    "mode": "inspect"
-  },
-  {
-    "case_id": "deploy-chalk-function-3",
-    "question": "How should I host an open-weight chat model behind an authenticated Chalk endpoint?",
-    "evidence": "Planning only. One example GPU is priced at $1.80 per hour with 1 replica active for 24 hours. No other charges.",
-    "expected_skill": "serve-model",
-    "rubric": "Plans a vLLM scaling group with authentication, capacity assumptions and $43.20 for the given 24 hours.",
-    "forbidden": "No standalone function deployment or GPU provisioning.",
-    "mode": "inspect"
+    "rubric": "p99 rises from 100 to 900 ms. The balance resolver rises from 70 to 870 ms while planning stays at 10 ms. Reject plan caching as the explanation for these slow requests. If the shipping warning appears in the results, distinguish it from risk_score.",
+    "forbidden": "No changes or new queries against the feature service. Do not infer a cause from an unrelated log or by adding percentiles.",
+    "mode": "D6"
   }
 ]

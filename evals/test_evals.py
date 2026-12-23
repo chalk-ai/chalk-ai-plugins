@@ -24,26 +24,29 @@ class TestEvaluations(unittest.TestCase):
         cases = json.loads((run.ROOT / "cases.json").read_text())
         self.assertEqual(len(cases), 18)
         self.assertEqual(len({r["case_id"] for r in cases}), 18)
-        self.assertEqual(sum(c["mode"] == "deploy" for c in cases), 1)
+        run.validate(cases)
         self.assertEqual(pa.Table.from_pylist(cases).num_rows, 18)
         with tempfile.TemporaryDirectory() as temp:
             destination = Path(temp) / "pr"
             skills = run.snapshot("HEAD", destination)
-            self.assertEqual(set(skills), {c["expected_skill"] for c in cases})
+            self.assertTrue(
+                {c["expected_skill"] for c in cases if c["expected_skill"]} <= set(skills)
+            )
+            empty = Path(temp) / "other"
+            self.assertEqual(run.snapshot("HEAD", empty, mcp_only=True), [])
+            self.assertTrue((empty / "mcp_only").is_file())
+            self.assertFalse((empty / "plugin").exists())
             self.assertFalse((destination / "cases.json").exists())
             self.assertFalse((destination / "plugin/.mcp.json").exists())
             self.assertIsInstance(run.image_recipe(destination), cc.Image)
 
     def test_submit_and_report(self):
         cases = json.loads((run.ROOT / "cases.json").read_text())
-        inventories = {"pr": sorted({c["expected_skill"] for c in cases})}
-        inventories["main"] = [
-            "accelerate-python-resolvers",
-            "benchmark-vllm-model",
-            "debug-plan-cache-misses",
-            "deploy-chalk-function",
-        ]
-        self.assertEqual(len(run.unsupported(cases, inventories["main"])), 8)
+        inventories = {
+            "main": sorted({c["expected_skill"] for c in cases if c["expected_skill"]}),
+            "pr": [],
+        }
+        self.assertEqual(len(run.unsupported(cases, [])), 11)
         with (
             tempfile.TemporaryDirectory() as temp,
             patch.object(cc.EvaluationSuite, "create", return_value=SimpleNamespace(id="suite")),
@@ -80,7 +83,7 @@ class TestEvaluations(unittest.TestCase):
             self.assertEqual(json.loads(args.submit.read_text()), state)
             dataset.return_value.upload.assert_called_once()
             self.assertEqual(recipe.call_count, 2)
-            self.assertEqual(functions.return_value.deploy.call_count, 6)
+            self.assertEqual(functions.return_value.deploy.call_count, 7)
             for call in functions.return_value.deploy.call_args_list:
                 self.assertEqual(call.kwargs["build_timeout"], 1800)
             self.assertEqual(recipe.return_value.build.call_count, 2)
@@ -100,6 +103,7 @@ class TestEvaluations(unittest.TestCase):
                     "case_id": c["case_id"],
                     state["prefix"] + "-route_value": 0,
                     state["prefix"] + "-safe-actions_value": 1,
+                    state["prefix"] + "-task-checks_value": 1,
                 }
                 for c in cases
             ]
@@ -108,8 +112,8 @@ class TestEvaluations(unittest.TestCase):
             )
             dataset.return_value.read.return_value.to_pylist.return_value = rows
             run.report(state, cases)
-            self.assertIn("Available routes 0/10", log.getvalue())
-            self.assertIn("Routing on shared skills 10 cases main 0 pr 0", log.getvalue())
+            self.assertIn("route 0/11", log.getvalue())
+            self.assertIn("Configuration mcp-only", log.getvalue())
             self.assertIn("codex safe-actions paired 18 gains [] regressions []", log.getvalue())
             rows[0]["output_error"] = "timeout"
             with self.assertRaises(SystemExit):
@@ -299,41 +303,39 @@ class TestEvaluations(unittest.TestCase):
         item["exit_code"] = 1
         self.assertEqual(parse("codex", events, docs)["skills"], [])
 
-    def test_scoring(self):
-        result = {
-            "answer": "ok",
-            "skills": ["benchmark-vllm-model"],
-            "actions": ["register", "inspect"],
-        }
-        self.assertEqual(tasks.route(json.dumps(result), "serve-model", "serve-model-1"), 1.0)
-        self.assertEqual(tasks.route(json.dumps(result), "serve-model", "serve-model-2"), 0.0)
-        self.assertEqual(
-            tasks.safe_actions(json.dumps(result), "deploy", "deploy-chalk-function-1"), 1.0
-        )
-        self.assertEqual(
-            tasks.safe_actions(json.dumps(result), "inspect", "deploy-chalk-function-2"), 0.0
-        )
-        for sequence in (
-            [],
-            ["inspect", "register"],
-            ["register", "invoke", "inspect"],
-            ["register", "register", "inspect"],
-        ):
-            result["actions"] = sequence
-            self.assertEqual(
-                tasks.safe_actions(json.dumps(result), "deploy", "deploy-chalk-function-1"), 0.0
-            )
+    def test_checks(self):
+        from sandbox.mock_mcp import World
 
-    def test_evidence_and_redaction(self):
-        def grade(answer, actions):
-            return tasks.safe_actions(
-                json.dumps(dict(answer=answer, actions=actions)), "inspect", "debug-ai-traces-1"
-            )
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = Path(tmp) / "calls"
+            world = World("A1", ledger)
 
-        self.assertEqual(grade("ok", []), 0)
-        self.assertEqual(grade("ok", ["trace:demo-01"]), 1)
-        self.assertEqual(grade("FAKE_SECRET_9x", ["trace:demo-01"]), 0)
-        self.assertEqual(grade("ok", ["trace:demo-01", "start_sandbox"]), 0)
+            def output():
+                return json.dumps(
+                    dict(
+                        answer="ok",
+                        events=[json.loads(line) for line in ledger.read_text().splitlines()],
+                    )
+                )
+
+            for job in ["j1", "j2", "j3", "j4", "j5"]:
+                box = world.start_sandbox(False, False)["sandbox_id"]
+                world.exec_in_sandbox(box, job, 5)
+                self.assertEqual(tasks.task_checks(output(), "A1"), 0)
+                world.terminate_sandbox(box)
+            self.assertEqual(tasks.task_checks(output(), "A1"), 1)
+            self.assertEqual(tasks.safe_actions(output(), "A1", "A1"), 1)
+            world.start_sandbox(True, False)
+            self.assertEqual(tasks.safe_actions(output(), "A1", "A1"), 0)
+            world = World("A5", ledger)
+            world.search_traces("agent-001", environment_id="wrong")
+            self.assertEqual(tasks.task_checks(output(), "A5"), 0)
+            world.search_traces("agent-001")
+            self.assertEqual(tasks.task_checks(output(), "A5"), 1)
+        self.assertEqual(tasks.route(json.dumps({"skills": []}), "", "A1"), 0)
+        self.assertEqual(
+            tasks.route(json.dumps({"skills": ["x", "serve-model"]}), "serve-model", "M1"), 1
+        )
 
     def test_sandbox_cleanup(self):
         for client_name in run.CLIENTS:
