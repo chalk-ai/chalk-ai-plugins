@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from urllib.parse import urlparse
 
 import chalkcompute as cc
@@ -9,30 +10,62 @@ import chalkcompute as cc
 
 def run_agent(question: str, evidence: str, mode: str) -> str:
     client = os.environ["EVAL_CLIENT"]
+    model = os.environ["EVAL_MODEL"]
+    configuration = os.environ["EVAL_CONFIGURATION"]
+    run_id = cc.get_call_context().get("x-chalk-evaluation-run-id")
+    if not run_id:
+        raise ValueError("Missing evaluation run ID")
+    metadata = cc.EvaluationRun.from_id(run_id).metadata
+    for field, expected in (("client", client), ("model", model), ("configuration", configuration)):
+        if metadata.get(field) != expected:
+            raise ValueError(f"Evaluation run {run_id} has the wrong {field} for this task")
+    git_sha = metadata.get("git_sha")
+    version = metadata.get("runner_version")
+    if not isinstance(git_sha, str) or not re.fullmatch("[0-9a-f]{40}", git_sha):
+        raise ValueError(f"Invalid git_sha for evaluation run {run_id}")
+    if not isinstance(version, str) or not re.fullmatch("[1-9][0-9]*", version):
+        raise ValueError(f"Invalid runner_version for evaluation run {run_id}")
+
     claude = client == "claude"
     base = os.environ["EVAL_BASE_URL"]
     host = (
         urlparse(base).hostname if base else ("api.anthropic.com" if claude else "api.openai.com")
     )
     key = "ANTHROPIC_API_KEY" if claude else "OPENAI_API_KEY"
-    run_id = cc.get_call_context().get("x-chalk-evaluation-run-id")
     # The function can start sandboxes. The coding agent gets no delegated Chalk identity.
     box = cc.Sandbox(
-        image=cc.Image.from_json(os.environ["EVAL_IMAGE"]),
+        image=os.environ["EVAL_IMAGE"],
+        volumes=[cc.VolumeMount(os.environ["EVAL_VOLUME"], "/opt/runner", version_id=int(version))],
         cpu="2",
         memory="4Gi",
         lifetime="480s",
         chalk_identity=False,
         network_policy=cc.NetworkPolicy(allowed_hosts=[host]),
-        tags={"chalk.evaluation.run_id": run_id} if run_id else None,
+        tags={"chalk.evaluation.run_id": run_id},
     ).add_credentials(host, cc.Secret.from_chalk_env(os.environ["EVAL_SECRET"], alias=key))
     try:
         box.run(timeout=100)
+        # Check the mounted snapshot before executing any code from it.
+        snapshot = box.exec(
+            "/opt/eval/bin/python",
+            "-I",
+            "-S",
+            "-c",
+            "from pathlib import Path\n"
+            "print(Path('git_sha').read_bytes().decode(), end='')\n"
+            "print('mcp-only' if Path('mcp_only').is_file() else 'skills')",
+            workdir="/opt/runner",
+            timeout_secs=10,
+        )
+        if snapshot.exit_code or snapshot.stdout_text != f"{git_sha}\n{configuration}\n":
+            raise RuntimeError(
+                f"Snapshot does not match evaluation run {run_id} in sandbox {box.id}"
+            )
         result = box.exec(
             "/opt/eval/bin/python",
             "/opt/runner/client.py",
             client,
-            os.environ["EVAL_MODEL"],
+            model,
             question,
             evidence,
             mode,
@@ -60,7 +93,7 @@ def run_agent(question: str, evidence: str, mode: str) -> str:
                 data["error"] = "verifier_exit"
             else:
                 data["verification"] = json.loads(check.stdout_text)
-        return json.dumps(dict(data, sandbox_id=box.id))
+        return json.dumps(dict(data, sandbox_id=box.id, git_sha=git_sha, runner_version=version))
     finally:
         if box.id:
             box.terminate()

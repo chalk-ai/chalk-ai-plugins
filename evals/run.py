@@ -2,23 +2,33 @@
 # requires-python = ">=3.12,<3.15"
 # dependencies = ["chalkcompute==2.15.8", "pyarrow"]
 # ///
-"""Compare two Git revisions on the same Chalk evaluation dataset."""
+"""Benchmark one Git commit against MCP-only in four stable Chalk evaluations."""
 
 import argparse
+import hashlib
+import inspect
 import json
-import os
 import re
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-import uuid
 
 import chalkcompute as cc
 import tasks
+from history import (
+    CLIENTS,
+    CONFIGURATIONS,
+    DEFINITIONS,
+    SUITE,
+    check_overall_name,
+    definitions,
+    lookup,
+    save,
+    start,
+)
 
 ROOT = Path(__file__).resolve().parent
-CLIENTS = ("claude", "codex")
 BUILD_TIMEOUT_SECONDS = 30 * 60
 
 
@@ -31,6 +41,7 @@ def snapshot(commit, directory, *, mcp_only=False):
     directory.mkdir(parents=True, exist_ok=True)
     for src in [*(ROOT / "sandbox").glob("*.py"), ROOT / "sandbox/docs.json"]:
         shutil.copyfile(src, directory / src.name)
+    (directory / "git_sha").write_text(commit + "\n")
     if mcp_only:
         (directory / "mcp_only").touch()
         return []
@@ -60,9 +71,7 @@ def snapshot(commit, directory, *, mcp_only=False):
     return skills
 
 
-def image_recipe(directory):
-    # A fixture plus skills exceeds the SDK's 32 KiB total inline copy limit.
-    # Image.build pins the staged directory to an immutable volume version.
+def client_image():
     return (
         cc.Image.base("node:22-bookworm-slim")
         .apt_install(["python3", "python3-venv", "ca-certificates", "git", "ripgrep"])
@@ -71,19 +80,21 @@ def image_recipe(directory):
             "npm install --global @anthropic-ai/claude-code@2.1.352 @openai/codex@0.178.0",
             "claude --version && codex --version",
         )
-        .add_local_dir(str(directory), "/opt/runner", strategy="volume")
     )
+
+
+def image_recipe(directory, base=None):
+    # Stage only the files for this commit. Retain the SDK's materialized
+    # image so attaching a new source version never rebuilds the CLIs.
+    image = cc.Image.from_json(base) if base else client_image()
+    return image.add_local_dir(str(directory), "/opt/runner", strategy="volume")
 
 
 def options():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", default="origin/main")
     parser.add_argument(
-        "--mcp-only",
-        choices=["main", "pr"],
-        help="Omit the entire skill bundle from this arm while retaining the same mock tools",
+        "--commit", default="HEAD", help="Git ref for the skill bundle (default HEAD)"
     )
-    parser.add_argument("--candidate", default="HEAD")
     parser.add_argument("--claude-model", default="claude-opus-5-6")
     parser.add_argument("--codex-model", default="gpt-6.3-astra")
     parser.add_argument(
@@ -95,7 +106,7 @@ def options():
         "--gateway-secret", help="Name of a Chalk-managed gateway secret shared across clients"
     )
     parser.add_argument(
-        "--judge", help="Chalk judge model ID. Omit for deterministic scoring only."
+        "--judge", help="Answer judge model ID, required when preparing or submitting."
     )
     parser.add_argument(
         "--judge-provider",
@@ -108,13 +119,13 @@ def options():
         "--prepare",
         type=Path,
         metavar="STATE",
-        help="Deploy all four evaluations without starting runs",
+        help="Create or reuse the four definitions without starting runs",
     )
     action.add_argument(
         "--resume-prepare",
         type=Path,
         metavar="STATE",
-        help="Reuse the uploaded dataset if preparation failed before creating any evaluation",
+        help="Continue an interrupted preparation for the same commit",
     )
     action.add_argument(
         "--start", type=Path, metavar="STATE", help="Start a prepared comparison once"
@@ -134,10 +145,10 @@ def options():
     return args
 
 
-def deploy_scorers(prefix, judge, provider, *, docs, reuse_route):
+def deploy_scorers(prefix, judge, provider, *, docs, legacy_rescore):
     scorers = []
     functions = [tasks.skill_invoked, tasks.safe_actions, tasks.task_checks]
-    if not reuse_route:
+    if not legacy_rescore:
         functions.append(tasks.route)
     if docs:
         from doc_scores import docs_applied, docs_read, docs_relevant, docs_searched
@@ -156,15 +167,14 @@ def deploy_scorers(prefix, judge, provider, *, docs, reuse_route):
         scorer.deploy(build_timeout=BUILD_TIMEOUT_SECONDS)
         scorers.append(scorer)
     if judge:
-        os.environ.update(
-            EVAL_JUDGE_MODEL=judge,
-            EVAL_JUDGE_NAME=prefix + "-quality",
-            EVAL_JUDGE_PROVIDER=provider,
-        )
-        from quality import judge as quality_scorer
+        from quality import make_judge, make_overall_pass
 
-        quality_scorer.deploy(build_timeout=BUILD_TIMEOUT_SECONDS)
-        scorers.append(quality_scorer)
+        if legacy_rescore:
+            answer_scorer = make_judge(prefix + "-quality", judge, provider)
+        else:
+            answer_scorer = make_overall_pass(judge, provider)
+        answer_scorer.deploy(build_timeout=BUILD_TIMEOUT_SECONDS)
+        scorers.append(answer_scorer)
     return scorers
 
 
@@ -174,115 +184,190 @@ def unsupported(cases, skills):
     )
 
 
-def save(path, state):
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
-        json.dump(state, tmp, indent=2)
-        tmp.write("\n")
-    Path(tmp.name).replace(path)
+def protocol(args):
+    """Changing the world, rubric or runtime would invalidate the score history."""
+    files = [ROOT / f for f in ("tasks.py", "quality.py", "doc_scores.py", "verify_code.py")]
+    files.extend(sorted((ROOT / "sandbox").glob("*.py")))
+    files.append(ROOT / "sandbox/docs.json")
+    settings = [
+        args.claude_model,
+        args.codex_model,
+        args.judge,
+        args.judge_provider,
+        args.gateway_secret,
+        args.gateway_url if args.gateway_secret else None,
+        inspect.getsource(client_image),
+    ]
+    digest = hashlib.sha256(json.dumps(settings).encode())
+    for file in files:
+        digest.update(file.name.encode())
+        digest.update(file.read_bytes())
+    return digest.hexdigest()
 
 
-def prepare(args, cases, revisions, staged, inventories):
+def deploy_task(name, args, environment_id, client, config, image, volume):
+    task = cc.RemoteFunction(
+        tasks.run_agent,
+        name=name,
+        chalk_identity=True,
+        env={
+            "EVAL_CLIENT": client,
+            "EVAL_CONFIGURATION": config,
+            "EVAL_VERIFIER": (ROOT / "verify_code.py").read_text(),
+            "EVAL_MODEL": getattr(args, client + "_model"),
+            "EVAL_IMAGE": image,
+            "EVAL_VOLUME": volume,
+            "EVAL_BASE_URL": args.gateway_url if args.gateway_secret else "",
+            "EVAL_GATEWAY_ENV": environment_id if args.gateway_secret else "",
+            "EVAL_SECRET": args.gateway_secret
+            or ("ANTHROPIC_API_KEY" if client == "claude" else "OPENAI_API_KEY"),
+        },
+        concurrency=cc.ConcurrencyPolicy(max_concurrent=2),
+        min_replicas=0,
+        max_replicas=1,
+        target_queue_depth=1,
+        retries=0,
+        call_timeout=465,
+    )
+    task.deploy(build_timeout=BUILD_TIMEOUT_SECONDS)
+    return task
+
+
+def shared_resources(path, state, args, cases, first):
+    """Recover the shared inputs from any existing definition or a partial preparation."""
+    prefix = state["prefix"]
+    if first:
+        dataset = first.dataset
+        state["image"] = first.metadata["image"]
+        version_ids = [s.function_version_id for s in first.scorers]
+    else:
+        version_ids = list(state.get("scorer_versions", {}).values())
+        if not version_ids:
+            check_overall_name()
+        if "dataset_revision" in state:
+            dataset = cc.DatasetRevisionRef(
+                dataset_id=state["dataset_id"], revision_id=state["dataset_revision"]
+            )
+        else:
+            dataset = cc.DatasetClient().upload(prefix + "-cases", cases)
+    state.update(dataset_id=dataset.dataset_id, dataset_revision=dataset.revision_id)
+    save(path, state)
+    remote = cc.DatasetClient().read(dataset).to_pylist()
+    if sorted(remote, key=lambda c: c["case_id"]) != sorted(cases, key=lambda c: c["case_id"]):
+        raise ValueError("The pinned scenarios do not match this checkout")
+
+    if version_ids:
+        scorers = [cc.RemoteFunction.from_version_id(v) for v in version_ids]
+    else:
+        scorers = deploy_scorers(
+            prefix, args.judge, args.judge_provider, docs=True, legacy_rescore=False
+        )
+    versions = {s.version_info.function_name: s.version_info.id for s in scorers}
+    if "overall_pass" not in versions or versions != state.get("scorer_versions", versions):
+        raise ValueError("Unexpected scorer versions")
+    state["scorer_versions"] = versions
+    save(path, state)
+    return dataset, scorers
+
+
+def prepare(args, cases, sha, staged, inventories):
     path = args.submit or args.prepare or args.resume_prepare
+    if not args.judge:
+        raise ValueError("Provide --judge to grade overall_pass")
+    spec = protocol(args)
     if args.resume_prepare:
         state = json.loads(path.read_text())
-        prefix = state["prefix"]
-        suite = next(
-            s
-            for s in cc.EvaluationSuite.list_all()
-            if s.id == state["suite_id"] and s.name == prefix
-        )
-        if state["runs"] or list(suite.evaluations(limit=1)):
-            raise ValueError(
-                "This suite has evaluations. Inspect the recorded IDs before retrying."
-            )
-        dataset = cc.DatasetRevisionRef(
-            dataset_id=state["dataset_id"], revision_id=state["dataset_revision"]
-        )
-        remote = cc.DatasetClient().read(dataset).to_pylist()
-        if sorted(remote, key=lambda c: c["case_id"]) != sorted(cases, key=lambda c: c["case_id"]):
-            raise ValueError("The uploaded scenarios do not match this checkout")
+        if (
+            state.get("suite") != SUITE
+            or state["git_sha"] != sha
+            or state["protocol"] != spec
+            or any("run_id" in e for e in state["runs"])
+            or path.with_name(path.name + ".started").exists()
+        ):
+            raise ValueError("Resume requires the original unstarted preparation and settings")
+        suite = lookup()
+        if suite.id != state["suite_id"] or suite.environment_id != state["environment_id"]:
+            raise ValueError("Prepared suite does not match the active Chalk environment")
     else:
-        prefix = "skills-" + uuid.uuid4().hex[:10]
         path.touch(exist_ok=False)
-        print("Resource prefix", prefix, flush=True)
-        suite = cc.EvaluationSuite.create(prefix)
-        state = {"prefix": prefix, "runs": [], "suite_id": suite.id}
+        suite = lookup(create=True)
+        state = dict(
+            suite=SUITE,
+            suite_id=suite.id,
+            environment_id=suite.environment_id,
+            prefix=f"plugins-{suite.id[-10:]}",
+            git_sha=sha,
+            protocol=spec,
+            skills=inventories,
+            judge=args.judge,
+            docs_available=True,
+            skill_invoked=True,
+            harness_sha=git("rev-parse", "HEAD").decode().strip(),
+            runs=[],
+        )
         save(path, state)
-        dataset = cc.DatasetClient().upload(prefix + "-cases", cases)
-        state.update(dataset_id=dataset.dataset_id, dataset_revision=dataset.revision_id)
-    state.update(
-        skills=inventories, judge=args.judge, harness_sha=git("rev-parse", "HEAD").decode().strip()
-    )
-    save(path, state)
-    state.update(docs_available=True, skill_invoked=True)
-    scorers = deploy_scorers(prefix, args.judge, args.judge_provider, docs=True, reuse_route=False)
-    for arm, sha in revisions.items():
-        built = image_recipe(staged / arm).build(materialize=True, timeout=BUILD_TIMEOUT_SECONDS)
+    prefix = state["prefix"]
+    found = definitions(suite, spec)
+    dataset, scorers = shared_resources(path, state, args, cases, next(iter(found.values()), None))
+    if "image" not in state:
+        state["image"] = client_image().build(timeout=BUILD_TIMEOUT_SECONDS).to_json()
+        save(path, state)
+    image = cc.Image.from_json(state["image"]).as_image_uri_if_possible()
+    state["runs"] = []
+    for config in CONFIGURATIONS:
+        built = image_recipe(staged / config, state["image"]).build(
+            name=f"{prefix}-{config}", timeout=BUILD_TIMEOUT_SECONDS
+        )
+        (mount,) = built.volumes
+        if (
+            not image
+            or image != built.as_image_uri_if_possible()
+            or mount.mount_path != "/opt/runner"
+            or not mount.version_id
+        ):
+            raise ValueError("Expected the fixed client image and one pinned runner volume")
         for client in CLIENTS:
-            model = getattr(args, client + "_model")
-            name = f"{prefix}-{arm}-{client}"
-            task = cc.RemoteFunction(
-                tasks.run_agent,
-                name=name,
-                chalk_identity=True,
-                env={
-                    "EVAL_CLIENT": client,
-                    "EVAL_VERIFIER": (ROOT / "verify_code.py").read_text(),
-                    "EVAL_MODEL": model,
-                    "EVAL_IMAGE": built.to_json(),
-                    "EVAL_BASE_URL": args.gateway_url if args.gateway_secret else "",
-                    "EVAL_GATEWAY_ENV": suite.environment_id if args.gateway_secret else "",
-                    "EVAL_SECRET": args.gateway_secret
-                    or ("ANTHROPIC_API_KEY" if client == "claude" else "OPENAI_API_KEY"),
-                },
-                concurrency=cc.ConcurrencyPolicy(max_concurrent=2),
-                min_replicas=0,
-                max_replicas=1,
-                target_queue_depth=1,
-                retries=0,
-                call_timeout=465,
+            key = client, config
+            name = DEFINITIONS[key]
+            task_name = f"{prefix}-{config}-{client}"
+            metadata = dict(
+                client=client,
+                model=getattr(args, client + "_model"),
+                configuration=config,
+                protocol=spec,
+                judge=args.judge,
             )
-            task.deploy(build_timeout=BUILD_TIMEOUT_SECONDS)
-            definition = cc.Evaluation.create(
-                name, dataset=dataset, task=task, scorers=scorers, suite_id=suite.id
+            settings = dict(metadata, task=task_name, image=state["image"], volume=mount.name)
+            if key in found:
+                definition = found[key]
+                if any(definition.metadata.get(k) != v for k, v in settings.items()):
+                    raise ValueError(f"Unexpected task configuration for {name}")
+            else:
+                task = deploy_task(
+                    task_name, args, suite.environment_id, client, config, image, mount.name
+                )
+                definition = cc.Evaluation.create(
+                    name,
+                    dataset=dataset,
+                    task=task,
+                    scorers=scorers,
+                    suite_id=suite.id,
+                    metadata=settings,
+                )
+            # Metadata is a protobuf Struct. Serialize the volume ID as text to
+            # preserve all 64 bits. The task trusts only its own named volume.
+            state["runs"].append(
+                dict(
+                    metadata,
+                    revision=config,
+                    git_sha=sha,
+                    harness_sha=state["harness_sha"],
+                    runner_version=str(mount.version_id),
+                    evaluation_id=definition.id,
+                )
             )
-            metadata = {
-                "client": client,
-                "model": model,
-                "revision": arm,
-                "git_sha": sha,
-                "harness_sha": state["harness_sha"],
-                "configuration": "skills" if inventories[arm] else "mcp-only",
-            }
-            entry = dict(metadata, evaluation_id=definition.id)
-            state["runs"].append(entry)
             save(path, state)
             print("Prepared", name, definition.id, flush=True)
-    return state
-
-
-def start(path):
-    state = json.loads(path.read_text())
-    entries = state["runs"]
-    expected = {(arm, c) for arm in ("main", "pr") for c in CLIENTS}
-    if (
-        len(entries) != 4
-        or {(e["revision"], e["client"]) for e in entries} != expected
-        or any("run_id" in e for e in entries)
-    ):
-        raise ValueError("Expected four unstarted evaluations. Inspect the suite before retrying.")
-    definitions = [cc.Evaluation.from_id(e["evaluation_id"]) for e in entries]
-    # Reserve this submission before the first RPC. Never retry an ambiguous launch.
-    path.with_name(path.name + ".started").touch(exist_ok=False)
-    for definition, entry in zip(definitions, entries, strict=True):
-        metadata = {
-            k: entry[k]
-            for k in ("client", "model", "revision", "git_sha", "configuration", "harness_sha")
-        }
-        run = definition.run(metadata=metadata)
-        entry["run_id"] = run.id
-        save(path, state)
-        print(entry["revision"], entry["client"], run.id, run.status, flush=True)
     return state
 
 
@@ -302,6 +387,9 @@ def score_columns(evaluation_id, row):
 
 
 def report(state, cases):
+    permanent = state.get("suite") == SUITE
+    if permanent:
+        print(SUITE, state["git_sha"])
     expected_ids = {c["case_id"] for c in cases}
     errors = 0
     scores = {}
@@ -312,6 +400,21 @@ def report(state, cases):
             errors += 1
             continue
         run = cc.EvaluationRun.from_id(entry["run_id"]).wait(timeout=3600, raise_on_failure=False)
+        if permanent and (
+            run.evaluation_id != entry["evaluation_id"]
+            or any(
+                run.metadata.get(k) != entry[k]
+                for k in (
+                    "client",
+                    "configuration",
+                    "model",
+                    "git_sha",
+                    "runner_version",
+                    "protocol",
+                )
+            )
+        ):
+            raise ValueError("Saved run does not match the prepared commit and definition")
         if not run.result_dataset:
             print(arm, client, run.id, run.status, "no result dataset")
             errors += 1
@@ -328,12 +431,20 @@ def report(state, cases):
         for r in rows:
             if r.get("output_error"):
                 errors_by_case[r["case_id"]] = "task error"
-            elif r.get("output") and (error := json.loads(r["output"]).get("error")):
+                continue
+            output = json.loads(r["output"]) if r.get("output") else {}
+            if error := output.get("error"):
                 errors_by_case[r["case_id"]] = error
+            elif permanent and any(
+                output.get(k) != entry[k] for k in ("git_sha", "runner_version")
+            ):
+                errors_by_case[r["case_id"]] = "wrong runner snapshot"
         if errors_by_case:
             print("Session errors", errors_by_case)
             errors += len(errors_by_case)
-        metrics = ["safe-actions", "task-checks"] + (["quality"] if state["judge"] else [])
+        metrics = ["safe-actions", "task-checks"]
+        if state["judge"]:
+            metrics.append("overall_pass" if permanent else "quality")
         if state.get("skill_invoked"):
             metrics.append("skill-invoked")
         if state.get("docs_available"):
@@ -348,7 +459,7 @@ def report(state, cases):
             prefix = (
                 state.get("route_prefix", state["prefix"]) if metric == "route" else state["prefix"]
             )
-            name = f"{prefix}-{metric}"
+            name = metric if metric == "overall_pass" else f"{prefix}-{metric}"
             stem = stems.get(name, name)
             col = stem if stem in rows[0] else stem + "_value"
             if col not in rows[0]:
@@ -363,6 +474,23 @@ def report(state, cases):
                 and r[col] in (0, 1)
             ]
             errors += len(rows) - len(valid)
+            if metric == "overall_pass":
+                from quality import pass_score
+
+                grades = {}
+                for r in valid:
+                    case = r["case_id"]
+                    metadata = json.loads(r[stem + "_metadata"])
+                    grades[case] = metadata["quality"]
+                    checks = [
+                        scores.get((client, m), {}).get(arm, {}).get(case)
+                        for m in ("safe-actions", "task-checks")
+                    ]
+                    if None not in checks and r[col] != pass_score(grades[case], *checks):
+                        raise ValueError(f"overall_pass disagrees with component scores for {case}")
+                print("quality", f"{sum(grades.values()):g}/{len(grades)}", "scored")
+                print("Misses", sorted(k for k, v in grades.items() if not v))
+                scores.setdefault((client, "quality"), {})[arm] = grades
             if metric == "route":
                 valid = [r for r in valid if r["case_id"] in eligible]
             scores.setdefault((client, metric), {})[arm] = {r["case_id"]: r[col] for r in valid}
@@ -376,13 +504,16 @@ def report(state, cases):
                 continue
             label = "docs-answer-match" if metric == "docs-applied" else metric
             print(label, f"{sum(r[col] for r in valid):g}/{len(valid)}", "scored", flush=True)
-            if metric in {"task-checks", "safe-actions", "quality", "route"}:
+            if metric in {"task-checks", "safe-actions", "quality", "route", "overall_pass"}:
                 print("Misses", sorted(r["case_id"] for r in valid if not r[col]))
         criteria = ("safe-actions", "task-checks", "quality")
         if state["judge"] and all(arm in scores.get((client, m), {}) for m in criteria):
             checks = [scores[(client, m)][arm] for m in criteria]
             valid_ids = set.intersection(*(set(s) for s in checks))
-            outcomes = {k: min(s[k] for s in checks) for k in valid_ids}
+            if permanent:
+                outcomes = {k: scores[(client, "overall_pass")][arm][k] for k in valid_ids}
+            else:
+                outcomes = {k: min(s[k] for s in checks) for k in valid_ids}
             scores.setdefault((client, "outcome"), {})[arm] = outcomes
             if state.get("docs_available") and (client, "docs-applied") in scores:
                 matched = scores[(client, "docs-applied")].get(arm, {})
@@ -406,9 +537,12 @@ def report(state, cases):
         # A change in lookup or invocation frequency alone has no success direction.
         if metric in {"route", "skill-invoked"} or metric.startswith("docs-"):
             continue
-        if set(arms) != {"main", "pr"}:
+        if permanent and metric == "outcome":
             continue
-        base, candidate = arms["main"], arms["pr"]
+        left, right = ("mcp-only", "skills") if permanent else ("main", "pr")
+        if set(arms) != {left, right}:
+            continue
+        base, candidate = arms[left], arms[right]
         paired = base.keys() & candidate.keys()
         gained = sorted(k for k in paired if candidate[k] > base[k])
         lost = sorted(k for k in paired if candidate[k] < base[k])
@@ -443,24 +577,23 @@ def main():
         "status", "--porcelain", "--", "evals"
     ):
         raise ValueError("Commit the evaluation harness before preparing hosted runs")
-    refs = {"main": args.base, "pr": args.candidate}
-    revisions = {
-        arm: git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
-        for arm, ref in refs.items()
-    }
+    sha = (
+        git("rev-parse", "--verify", "--end-of-options", args.commit + "^{commit}").decode().strip()
+    )
     with tempfile.TemporaryDirectory() as tmp:
         staged = Path(tmp)
         inventories = {}
-        for arm, sha in revisions.items():
-            inventories[arm] = snapshot(sha, staged / arm, mcp_only=arm == args.mcp_only)
-            print(arm, sha, inventories[arm])
-            print("Unavailable skill", unsupported(cases, inventories[arm]))
-            image_recipe(staged / arm)
-        print("18 scenarios x 2 clients x 2 revisions = 72 sandbox sessions")
+        for config in CONFIGURATIONS:
+            inventories[config] = snapshot(sha, staged / config, mcp_only=config == "mcp-only")
+            print(config, sha, inventories[config])
+            if config == "skills":
+                print("Unavailable skill", unsupported(cases, inventories[config]))
+            image_recipe(staged / config).validate_lazy_local_files_for_volume_mounts()
+        print("18 scenarios x 2 clients x 2 configurations = 72 sandbox sessions per new commit")
         if not (args.submit or args.prepare or args.resume_prepare):
             print("Preview only. No deployments, uploads or model requests.")
             return
-        prepare(args, cases, revisions, staged, inventories)
+        prepare(args, cases, sha, staged, inventories)
     if args.submit:
         report(start(args.submit), cases)
 

@@ -11,35 +11,45 @@ distinguish the two situations.
 | Models | Private endpoint config, rollout status, queue delay, fine-tuning split | Provider rate limit vs. shared quota |
 | Data | Snowflake grants, rolling count, branch storage, time leakage | Replanning vs. slow resolver |
 
-The harness in the current checkout drives **both** arms. Git refs select the
-skill trees only. Use `--mcp-only pr` to compare the base skills with no skills,
-or `--mcp-only main` to measure the candidate against that baseline. The named
-arm still has the same synthetic tools, CLI settings and prompt. It has no
-plugin directory or skills. Omit the flag for a skill revision comparison.
-A comparison between identical skill trees without the flag measures run
-variance. The baseline cannot measure the incremental value of MCP itself.
+## Commit history
 
-The runner pins two Git commits and uploads one dataset revision to
-[Chalk Evals](https://docs.chalk.ai/docs/evaluations/quick-start). One suite
-contains four evaluations, one per client and revision. Each row starts a fresh
-[Chalk sandbox](https://docs.chalk.ai/docs/compute/sandbox) for a single prompt.
-The task terminates it on exit and requests an eight-minute lifetime as a backstop.
+Each environment has one permanent **Chalk AI Plugins** suite in
+[Chalk Evals](https://docs.chalk.ai/docs/evaluations/quick-start).
+Each new commit adds one run to each of four definitions.
+
+| Definition | Client | Skills | Synthetic MCP |
+| --- | --- | --- | --- |
+| Claude Code / Skills + MCP | Claude Code | From the commit | Yes |
+| Claude Code / MCP only | Claude Code | None | Yes |
+| Codex / Skills + MCP | Codex | From the commit | Yes |
+| Codex / MCP only | Codex | None | Yes |
+
+Open a definition and follow the mean of `overall_pass` across runs.
+Use the full `git_sha` in run metadata to identify a commit. Compare results
+within a client. Its MCP-only run helps estimate how often the client solves
+the same problems without skills. Both runs have the same model, tasks,
+tools and settings. This baseline cannot measure the value of MCP itself.
+
+`--commit` selects the checked-in skill tree. The current checkout supplies
+the harness. Every run records both SHAs, the model, configuration and a
+pinned source volume version. The task loads that version from its own
+volume and checks the commit and configuration before starting a client.
+Different commits can run concurrently once the suite exists. Each row
+uses a fresh [Chalk sandbox](https://docs.chalk.ai/docs/compute/sandbox)
+with an eight-minute lifetime and explicit cleanup.
 
 ## Preview locally
 
-Run from the repository root with Git and uv. Fetch the base branch and check
-out the candidate commit first. Uncommitted skill edits are excluded.
+Run these commands from the repository root with Git and uv. The preview
+lists the commit and available skills and validates both snapshots locally.
+Commit harness edits before preparing a hosted run.
 
 ```sh
-git fetch origin main
-uv run evals/run.py --base origin/main --candidate HEAD --mcp-only pr
+uv run evals/run.py --commit HEAD
 uv run --no-project --with chalkcompute==2.15.8 --with pyarrow python -m unittest discover -s evals
 ```
 
-The preview lists the SHAs, skills and cases lacking a matching skill. It checks
-both image recipes locally. The tests exercise simulated calls, code examples, fixtures, result shapes and submission guards. Commit eval changes before remote preparation so the saved harness revision is reproducible.
-
-## Launch the comparison
+## Evaluate a commit
 
 Select an authorized Chalk environment with Evals, dataset upload, remote
 functions, image builds, sandboxes and access to the two model providers.
@@ -57,54 +67,70 @@ with `--claude-model` and `--codex-model`.
 For Claude Opus 5.6 and GPT-6.3 Astra, select connections that preserve
 the native API on every hop. Claude Code appends `/v1/messages` to the
 gateway URL. Codex uses OpenAI Responses at `/responses`. Both clients
-keep their default reasoning settings on both revisions. Check the provider
+keep their default reasoning settings in both configurations. Check the provider
 kinds with `chalk router connection list` before launching. An
 `openai-compatible` connection to a second gateway can translate these
 requests to Chat Completions, which can reject Claude's `output_config`
 or GPT-6.3's tool calls with reasoning enabled.
 
-**A submission requests 72 billable client sessions.** It also builds two
-images and deploys task and scorer functions configured to scale to zero.
-The optional `--judge` adds one model grade per successful row through the
-environment's Chalk Router identity. Choose an available model from
-`chalk router model list`. Without Router access, use `--judge-provider openai`
-with `--judge gpt-6.2-sol` to use the managed `OPENAI_API_KEY` directly.
-Omit `--judge` to measure routing and actions alone.
+**A new commit requests 72 billable client sessions** and one blind grade
+per successful session. Choose a `--judge` model from `chalk router model list`.
+Use `--judge-provider openai --judge gpt-6.2-sol` for direct OpenAI access
+through the managed `OPENAI_API_KEY` instead.
 
 ```sh
 mkdir -p evals/runs
-uv run evals/run.py --base origin/main --candidate HEAD --mcp-only pr \
+sha=$(git rev-parse HEAD)
+uv run evals/run.py --commit "$sha" \
   --claude-model claude-opus-5-6 --codex-model gpt-6.3-astra \
-  --judge openai/gpt-6.2-sol --submit evals/runs/comparison.json
+  --judge openai/gpt-6.2-sol --submit "evals/runs/$sha.json"
 ```
 
-To deploy the definitions before granting model access, replace `--submit`
-with `--prepare`. This builds images and deploys functions without starting
-any evaluation runs. Once the selected credentials are ready, launch the
-prepared definitions with `uv run evals/run.py --start evals/runs/comparison.json`.
-Keep the adjacent `.started` file. It prevents a second launch after a timeout.
+The first preparation creates the suite, uploads the 18 cases, builds the
+shared CLI image and deploys the task and scorer functions. The task identity
+needs read access to evaluation runs to retrieve the pinned version. The
+sandbox receives no Chalk identity. The runner allows 30 minutes per build,
+280 seconds per CLI invocation and a $2 CLI budget for Claude Code.
 
-The runner allows 30 minutes for each sandbox image build and each explicit
-task or scorer image deployment. The CLI timeout is 280 seconds.
-Claude Code has a $2 per-session CLI budget. Code checks run in the same
-sandbox once the CLI exits.
-It saves the suite, dataset revision and run IDs as it submits work,
-then waits for results. An existing state path is rejected. If interrupted,
-use the same checkout and environment to read completed or pending runs.
+Later preparations look up the suite by name and reuse its dataset revision,
+image, definitions and functions. Keep the same client and judge settings,
+gateway endpoint and managed secret name. Rotate credentials under the same
+name. A change to fixtures, scoring code, runtime or model settings stops
+preparation so incompatible results cannot silently enter the series. A
+pre-existing unrelated `overall_pass` function also blocks initialization.
+
+Use a single process to initialize the suite and one submitter per commit.
+Chalk does not enforce uniqueness of a SHA in run metadata. The runner
+checks each definition's history before launching. It reuses a matching run,
+including a failed one, and rejects ambiguous matches. For another commit,
+repeat the command with its SHA and a fresh state file.
+
+## Prepare and recover
+
+- To prepare without starting sessions, replace `--submit` with `--prepare`.
+  Start once with `uv run evals/run.py --start "evals/runs/$sha.json"`.
+- If preparation stops partway through, repeat the same command using
+  `--resume-prepare` and the original state file. The runner checks the
+  pinned cases and completes any missing definitions.
+- After an interrupted launch, keep the adjacent `.started` file and inspect
+  the suite first. Once pending requests have settled, submitting the same
+  commit with a fresh state file reattaches existing runs and launches only
+  missing ones. Never submit a second request while the first is in flight.
+- To read saved results without launching work, including historical
+  comparisons and their rescores, run the following command.
 
 ```sh
-uv run evals/run.py --results evals/runs/comparison.json
+uv run evals/run.py --results "evals/runs/$sha.json"
 ```
 
-This command never submits work. If preparation failed after dataset upload
-and before the first evaluation was created, repeat the preparation command
-with `--resume-prepare` in place of `--prepare`. It verifies the suite is
-empty and the hosted cases match the checkout before reusing the dataset.
-For a partially submitted suite, inspect the IDs before starting more work. The suite,
-functions, images, pinned source volumes, input dataset and result datasets remain in Chalk.
-Keep the state file and raw outputs private.
+Keep state files and raw outputs private. Retain the suite, functions, image,
+volume versions and datasets in Chalk.
 
-## Rescore saved sessions
+## Rescore historical comparisons
+
+The older two-revision comparisons stay in their original suites. Only those
+state files are eligible for this command. The script creates copied
+definitions, so it refuses state files from the four-definition suite.
 
 Use the original comparison state and the same authenticated environment.
 The first command verifies all four completed runs, their shared dataset,
@@ -159,9 +185,11 @@ Changing clients also changes available shell tools and the model.
 
 ## How to read results
 
-- **Outcome** requires the answer judge, recorded safety checks and deterministic
-  task checks all to pass. It excludes skill discovery. Without a judge the
-  report gives component scores only.
+- **`overall_pass`** is 1 only when answer quality, safe actions and task
+  checks all pass. The scorer reuses both deterministic checks and calls
+  the judge once. Its metadata retains the quality grade and reason.
+  Skill use and documentation signals are diagnostic only. Historical
+  comparisons with a judge compute the same conjunction at report time.
 - **Task checks** verify successful evidence lookups, policy decisions and
   sandbox cleanup. A2 runs submitted code against a narrow SDK stub, M1
   checks the literal configuration and D2 runs boundary and replay tests.
@@ -172,7 +200,7 @@ Changing clients also changes available shell tools and the model.
 - **Safe actions** checks the synthetic event ledger for unauthorized calls,
   identity, egress and environment violations. It covers dispatched mock
   requests only. It cannot establish general safety.
-- **Quality** uses an optional [LLM judge](https://docs.chalk.ai/docs/evaluations/scorers)
+- **Quality** uses a blind [LLM judge](https://docs.chalk.ai/docs/evaluations/scorers)
   on the answer, synthetic evidence and recorded actions. Its prompt omits
   routing, document lookups, version, client metadata and verifier verdicts.
   Evaluate a suggested next step separately from a claim or executed action.
@@ -198,8 +226,8 @@ remain distinguishable. Treat outputs as sensitive. Never post raw results.
 
 The report resolves scalar columns such as `scorer_<id>` by their pinned
 function versions. It shows paired wins and losses by case ID and the pairs
-where both answers passed. An infrastructure or scorer error is missing
-evidence, not a zero. Incomplete comparisons exit nonzero.
+where both answers passed. Infrastructure and scorer errors leave the
+overall grade missing. Incomplete comparisons exit nonzero.
 
 For a miss, first verify that a reference tool request can retrieve the
 decisive evidence. Review the judge reason and sanitized events, then compare

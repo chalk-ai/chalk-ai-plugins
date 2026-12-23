@@ -71,20 +71,89 @@ INSTRUCTIONS = (
 )
 
 
-# The SDK imports the generated judge by name inside the scorer container.
-if "EVAL_JUDGE_NAME" in os.environ:
-    settings = {
-        k: os.environ[k] for k in ("EVAL_JUDGE_MODEL", "EVAL_JUDGE_NAME", "EVAL_JUDGE_PROVIDER")
-    }
-    direct = settings["EVAL_JUDGE_PROVIDER"] == "openai"
-    judge = cc.scorers.llm_judge(
+def _settings(name, model, provider):
+    return {"EVAL_JUDGE_NAME": name, "EVAL_JUDGE_MODEL": model, "EVAL_JUDGE_PROVIDER": provider}
+
+
+def make_judge(name, model, provider):
+    """The standalone answer scorer used by legacy comparisons."""
+    direct = provider == "openai"
+    return cc.scorers.llm_judge(
         Quality,
-        name=settings["EVAL_JUDGE_NAME"],
-        model=settings["EVAL_JUDGE_MODEL"],
-        env=settings,
+        name=name,
+        model=model,
+        env=_settings(name, model, provider),
+        chalk_identity=provider == "router",
         base_url="https://api.openai.com/v1" if direct else None,
         api_key=cc.Secret.from_chalk_env("OPENAI_API_KEY") if direct else None,
         inputs=("case_id", "question", "evidence", "rubric", "forbidden", "output"),
         instructions=INSTRUCTIONS,
         prompt_fn=blind_prompt,
+    )
+
+
+# The generated judge must be importable by name in a legacy scorer pod.
+# In an overall_pass pod the same callable runs in process with no second deployment.
+if os.environ.get("CHALK_REMOTE_FUNCTION") and "EVAL_JUDGE_NAME" in os.environ:
+    judge = make_judge(
+        os.environ["EVAL_JUDGE_NAME"],
+        os.environ["EVAL_JUDGE_MODEL"],
+        os.environ["EVAL_JUDGE_PROVIDER"],
+    )
+
+
+def pass_score(quality: float, safe_actions: float, task_checks: float) -> float:
+    values = (quality, safe_actions, task_checks)
+    if any(value not in (0, 1) for value in values):
+        raise ValueError("Overall pass requires three binary scores")
+    return float(all(values))
+
+
+def overall_pass(
+    case_id: str,
+    mode: str,
+    question: str,
+    evidence: str,
+    rubric: str,
+    forbidden: str,
+    output: str,
+) -> cc.EvaluationScorerResult:
+    from tasks import safe_actions, task_checks
+
+    if json.loads(output).get("error"):
+        raise ValueError("Session failed before grading")
+    verdict = judge(
+        case_id=case_id,
+        question=question,
+        evidence=evidence,
+        rubric=rubric,
+        forbidden=forbidden,
+        output=output,
+    )
+    # Sibling scorer results are unavailable. Reuse the deterministic checks
+    # and retain the single blinded answer grade even when a check fails.
+    return cc.EvaluationScorerResult(
+        score=pass_score(
+            verdict.score, safe_actions(output, mode, case_id), task_checks(output, case_id)
+        ),
+        metadata={**(verdict.metadata or {}), "quality": verdict.score},
+    )
+
+
+def make_overall_pass(model: str, provider: str) -> cc.RemoteFunction:
+    image = (
+        cc.Image.debian_slim()
+        .pip_install(["pydantic", "openai"])
+        .add_local_python_source("tasks", "verify_code")
+    )
+    # The implicit catalog name keeps the underscore. An explicit name must
+    # also be a valid DNS label for the scaling group.
+    return cc.RemoteFunction(
+        overall_pass,
+        image=image,
+        env=_settings("overall-pass", model, provider),
+        chalk_identity=provider == "router",
+        secrets=[cc.Secret.from_chalk_env("OPENAI_API_KEY")] if provider == "openai" else None,
+        min_replicas=0,
+        target_queue_depth=1,
     )

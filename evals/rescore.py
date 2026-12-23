@@ -14,6 +14,10 @@ from run import CLIENTS, ROOT, deploy_scorers, git, report, save, validate
 
 
 def preflight(source, environment, cases):
+    if source.get("suite"):
+        raise ValueError(
+            "This legacy rescore creates copies. Keep the permanent suite at four definitions."
+        )
     entries = source["runs"]
     if (
         len(entries) != 4
@@ -83,7 +87,11 @@ def rescore(source, environment, cases, path, provider, prefix):
     )
     save(path, state)
     additional = deploy_scorers(
-        prefix, state["judge"], provider, docs=source.get("docs_available", False), reuse_route=True
+        prefix,
+        state["judge"],
+        provider,
+        docs=source.get("docs_available", False),
+        legacy_rescore=True,
     )
     scorers = original + additional
     state["scorer_versions"] = {f.version_info.function_name: f.version_info.id for f in scorers}
