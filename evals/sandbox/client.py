@@ -283,6 +283,7 @@ def invoke(client, model, question, evidence, case_id, base_url):
         return dict(
             result,
             events=records,
+            docs_available=True,
             actions=[r["tool"] for r in records],
             version=version,
             exit_code=code,

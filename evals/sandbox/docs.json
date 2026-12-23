@@ -1,0 +1,1043 @@
+{
+  "source": "2026-12-23 snapshot of https://docs.chalk.ai/llms-pages{page_path}.txt. sha256 hashes the full file, lines are one-based inclusive, trimmed and joined by blank lines around […]. Functions retain the signatures from each public MCP function reference, with parameter descriptions omitted, a summary and at most one example.",
+  "pages": {
+    "/docs/compute/model-inference": {
+      "title": "Model Inference with vLLM",
+      "sha256": "def9f99253fc385178b39fc5ddcb8f822b1a90d91820064c5a39314c856af4a2",
+      "lines": "1-4, 27-56, 64-68",
+      "content": "# Model Inference with vLLM\nsource: https://docs.chalk.ai/docs/compute/model-inference\n\nServe open-weight models from Hugging Face with vLLM on a Chalk GPU, behind an authenticated, OpenAI-compatible endpoint.\n\n[…]\n\n## Deploy the model\n\nCreate `deploy_vllm.py`:\n\n```py\nimport chalkcompute\n\nsg = chalkcompute.ScalingGroup(\n    image=\"vllm/vllm-openai:latest\",\n    name=\"qwen-vllm\",\n    gpu=\"nvidia-tesla-t4:1\",\n    cpu=\"4\",\n    memory=\"16Gi\",\n    port=8000,\n    entrypoint=[\n        \"vllm\", \"serve\", \"Qwen/Qwen3-4B-Instruct-2507\",\n        \"--port\", \"8000\",\n        \"--max-model-len\", \"4096\",\n        \"--dtype\", \"half\",\n        \"--gpu-memory-utilization\", \"0.90\",\n    ],\n    readiness_probe=chalkcompute.ReadinessProbe.http(\"/health\"),\n    authenticated=True,\n    min_replicas=1,\n    max_replicas=2,\n)\n\nsg.deploy(ready_timeout=1800.0)\nprint(sg.web_url)\n```\n\n[…]\n\n`deploy()` returns when a replica is ready and prints the group's URL. The readiness probe\nreports a replica as ready once vLLM's `/health` endpoint responds, which happens after the\nmodel weights are loaded onto the GPU. The first deploy can take 20 minutes or more, while a\nGPU node starts and vLLM downloads and loads the weights, so `ready_timeout` is raised from\nits 300-second default to 30 minutes."
+    },
+    "/docs/evaluations/quick-start": {
+      "title": "Evaluations Quick Start",
+      "sha256": "b98fba8e0859f804dd147019557414916eddc2d6a6d8776cb40f09e1680dc169",
+      "lines": "1-4, 25-74",
+      "content": "# Evaluations Quick Start\nsource: https://docs.chalk.ai/docs/evaluations/quick-start\n\nUpload a dataset, deploy a task, and run a first evaluation with a built-in scorer.\n\n[…]\n\n## Run the example\n\n```py\nimport chalkcompute\nimport pyarrow.compute as pc\n\n@chalkcompute.function\ndef triage(message: str) -> str:\n    import json, re\n    text = message.lower()\n    if \"refund\" in text or \"money back\" in text:\n        intent = \"refund\"\n    elif \"cancel\" in text or \"close my account\" in text:\n        intent = \"cancel\"\n    elif \"invoice\" in text or \"billed\" in text or \"card\" in text:\n        intent = \"billing\"\n    elif \"where is\" in text or \"waiting\" in text or \"arrived\" in text:\n        intent = \"status\"\n    else:\n        return \"unclassified\"\n    amount = re.search(r\"\\d+(?:\\.\\d+)?\", message)\n    return json.dumps({\"intent\": intent, \"amount\": float(amount.group()) if amount else 0.0})\n\nvalid_json = chalkcompute.scorers.json_valid(name=\"valid-json\")\n\nif __name__ == \"__main__\":\n    dataset = chalkcompute.DatasetClient().upload(\"support-triage\", [\n        {\"message\": \"I was charged twice for order 1182 ($49.99), please refund\",\n         \"expected\": '{\"intent\": \"refund\", \"amount\": 49.99}', \"expected_intent\": \"refund\"},\n        {\"message\": \"Where is my order? It was due Tuesday.\",\n         \"expected\": '{\"intent\": \"status\", \"amount\": 0.0}', \"expected_intent\": \"status\"},\n        {\"message\": \"Please close my account and refund the last $12 charge\",\n         \"expected\": '{\"intent\": \"cancel\", \"amount\": 12.0}', \"expected_intent\": \"cancel\"},\n        {\"message\": \"Following up on my last email\",\n         \"expected\": '{\"intent\": \"status\", \"amount\": 0.0}', \"expected_intent\": \"status\"},\n    ])\n\n    evaluation = chalkcompute.Evaluation.create(\n        \"support-triage\",\n        dataset=dataset,\n        task=triage,\n        scorers=[valid_json],\n    )\n\n    run = evaluation.run(metadata={\"git_sha\": \"abc123\"}).wait()\n    print(run.status)\n\n    table = chalkcompute.DatasetClient().read(run.result_dataset)\n    print(pc.mean(table[\"valid-json_value\"]).as_py())\n```"
+    },
+    "/docs/evaluations/results": {
+      "title": "Reading and Comparing Evaluation Results",
+      "sha256": "212fe61b3be1d5b06e8483f1a821bf00aa5f5d0bacffdd525e383791e0c1668f",
+      "lines": "1-4, 57-87, 216-219, 234-238",
+      "content": "# Reading and Comparing Evaluation Results\nsource: https://docs.chalk.ai/docs/evaluations/results\n\nRead the scores a run writes to its result dataset, in code or on the run's dashboard page, and compare runs and evaluations.\n\n[…]\n\n## Read results\n\nA run writes one row per dataset row into its result dataset. Read it with\n`DatasetClient.read`, which returns a PyArrow table:\n\n```py\nimport chalkcompute\n\nif __name__ == \"__main__\":\n    run = evaluation.run().wait()\n    table = chalkcompute.DatasetClient().read(run.result_dataset)\n```\n\nEach run saves its results as an anonymous dataset, viewable in the run.\n\n`result_dataset` is the `DatasetRevisionRef` for that run. See\n[Read a dataset](/docs/evaluations/datasets#read-a-dataset) for `read`'s other arguments.\n\nThe result carries the dataset's own columns, plus:\n\n| Column | Holds |\n| -- | -- |\n| `output` | the task's return value for that row |\n| `output_error` | the failure detail, when the task raised |\n| `<scorer>_value` | that scorer's score |\n| `<scorer>_error` | the failure detail, when that scorer raised |\n| `<scorer>_metadata` | whatever the scorer recorded alongside its score |\n\nCheck the task and scorer error columns for every row. A run-level `SUCCEEDED`\nstatus means a result dataset was produced; it does not mean that every task\nand scorer call succeeded.\n\n[…]\n\n## Compare runs\n\nTo compare runs, open a [suite](/docs/evaluations/suites) on the **Evaluations**\npage. Its **Overview** tab shows a chart of the suite's runs and the runs table.\n\n[…]\n\nRight-click a run in the runs table for two actions:\n\n- **Set as baseline** marks the run with a **Baseline** badge. An environment has\n  at most one baseline run, so setting a new one clears the previous one.\n- **Archive** removes the run from the list."
+    },
+    "/docs/evaluations/running": {
+      "title": "Creating and Running Evaluations",
+      "sha256": "284d94c139caebf47cfd809c2b0f254f27b4fa42bab3d3d3d509e486e2a4ed0c",
+      "lines": "1-4, 46-83, 215-242",
+      "content": "# Creating and Running Evaluations\nsource: https://docs.chalk.ai/docs/evaluations/running\n\nCreate an evaluation definition, run it, wait for the result, and rescore a finished run, from the SDK or the Chalk dashboard.\n\n[…]\n\n## Create an evaluation\n\nPass the dataset, the task, and the scorers to `Evaluation.create`, along with\nany metadata you want stored on the definition:\n\n```py\nimport chalkcompute\n\nvalid_json = chalkcompute.scorers.json_valid(name=\"valid-json\")\n\nif __name__ == \"__main__\":\n    evaluation = chalkcompute.Evaluation.create(\n        \"support-triage\",\n        dataset=dataset,\n        task=triage,\n        scorers=[valid_json],\n        metadata={\"owner\": \"support-eng\"},\n        suite_id=suite.id,\n    )\n```\n\n`name` is required and must be non-empty, and at least one scorer is required.\n`metadata` must be a JSON-serializable mapping with string keys; Chalk stores it\non the definition and returns it on every read. `suite_id` files the evaluation\nunder a [suite](/docs/evaluations/suites). The `chalk.media` and `chalk.columns`\nmetadata keys choose what the dashboard shows for each row; see\n[Show images](/docs/evaluations/results#show-images) and\n[Choose the input and output shown first](/docs/evaluations/results#choose-the-input-and-output-shown-first).\n\nThe returned `Evaluation` exposes the saved identifiers as `dataset_id`,\n`dataset_revision_id`, `task_function_version_id`, and `scorers`, a tuple of\n`EvaluationScorer` carrying an evaluation-local `id` and then whichever of\n`function_version_id`, `builtin_id`, or `sql_name` and `sql_expression` matches\nhow that scorer was defined. A function version ID identifies the function to\ncall; each run calls that function's currently deployed version.\n\nAttach to an existing definition with `chalkcompute.Evaluation.from_id(\"...\")`,\nand read the latest server state with `evaluation.refresh()`.\n\n[…]\n\n## Rescore a run\n\nThe task is usually the slow, expensive half of an evaluation, and it stays the\nsame while you iterate on how its outputs are graded. `run.rescore()` scores a\nfinished run again and calls only what changed since that run. It reads the\nrun's rows back out of its result dataset, copies the task outputs and scores\nthat are unchanged, and calls the rest:\n\n```py\nimport chalkcompute\n\nintent_match = chalkcompute.scorers.json_match(\n    inputs=(\"output\", \"expected\"), paths=[\"intent\"], name=\"intent-match\"\n)\n\nif __name__ == \"__main__\":\n    run = chalkcompute.EvaluationRun.from_id(\"...\")\n\n    # Score the same outputs with new scorers.\n    rescored = run.rescore(scorers=[valid_json, intent_match]).wait()\n```\n\nAn evaluation's scorers are fixed when it is created, so `rescore(scorers=...)`\ncreates a new evaluation. It copies the run's dataset revision, task and suite,\nreplaces the scorers, and records the rescored run under it. That evaluation is\nnamed `\"<evaluation name> (rescored)\"` unless you pass `name=`. Because the new\nevaluation is a normal one, later calls to `evaluation.run()` on it do run the\ntask."
+    },
+    "/docs/experiments/post-train": {
+      "title": "Post-train a model",
+      "sha256": "0cb6e0450635c7a17cd682d8bb52f3660bb70759c82f2db500981263c49e6e0f",
+      "lines": "1-4, 24-31",
+      "content": "# Post-train a model\nsource: https://docs.chalk.ai/docs/experiments/post-train\n\nPost-train a model from the Chalk dashboard or the SDK. Choose an evaluation, a base model, and a method, and Chalk trains a LoRA adapter, registers it, and scores it against the baseline.\n\n[…]\n\n### Supervised fine-tuning\n\nChalk builds the training set for you. It runs each dataset row through a teacher model several\ntimes, scores every output with the evaluation's scorers, and keeps the outputs whose reward is at or\nabove the minimum reward. One training run then fine-tunes the base model on the kept outputs.\n\nThe teacher defaults to the model the evaluation's task calls today. To fine-tune on examples you\nalready have, choose a **Training dataset** in place of a teacher, and Chalk skips the sampling."
+    },
+    "/docs/mcp-gateway": {
+      "title": "MCP Gateway",
+      "sha256": "78fe7270d2fff4af8dd466f7a85077479a83e05af179c05c7d0cb6e496f0eadd",
+      "lines": "1-4, 457-468, 587-598",
+      "content": "# MCP Gateway\nsource: https://docs.chalk.ai/docs/mcp-gateway\n\nRegister backends, connect agents, and control access through the MCP Gateway.\n\n[…]\n\n## Authorization policies\n\nPolicies decide which users and agents may call which tools, and with which arguments, independent\nof the backend itself. You write them in\n[Rego](https://www.openpolicyagent.org/docs/policy-language), Open Policy Agent's policy language.\nA policy has a name, its Rego source, and an enabled flag, so you can keep a policy in place and\nturn it on or off without deleting it.\n\nEnabled policies saved through the Chalk dashboard apply across backends. Match\n`input.gateway.backend` when a rule should apply to a specific backend. Saving validates all\nenabled policies together. If they fail to compile, saved policies remain unchanged. Other\nreplicas load policy updates every 5 seconds by default.\n\n[…]\n\n### Policy simulation\n\nOn the **Simulators** tab, simulate a policy against a hypothetical request before turning it on. Supply a user, scopes,\nbackend, tool, and arguments, and the gateway returns the decision it would reach along with its\nreasons. The backend, tool, prompt, and resource fields list what your registered MCP servers\nexpose, and the simulator warns when a backend, tool, or prompt you enter is not among them. A\npolicy that fails to deny something you expected usually has a field name or tool name wrong, since\nan unmatched rule fails silently.\n\nThe dashboard simulator evaluates only the draft in the editor. It does not save changes, contact\na backend, or include other saved policies, backend access rules, **Allowed tools**, or belts.\nAn allow result applies only to that draft."
+    },
+    "/docs/model-gateway": {
+      "title": "Model Gateway",
+      "sha256": "43ff97b6fa0c40a71d22a3d5cccc593ed84a874981011b645b98ea8583992edc",
+      "lines": "1-4, 673-693, 963-967",
+      "content": "# Model Gateway\nsource: https://docs.chalk.ai/docs/model-gateway\n\nRoute LLM traffic to multiple providers through one OpenAI-compatible router.\n\n[…]\n\n#### Failures and limits\n\nFallback runs for upstream connection failures and timeouts, HTTP 429, and HTTP 5xx responses.\nA candidate's connection or model rate limit can also cause the next candidate to be tried.\nOther upstream HTTP errors, unreadable responses, refusals, and answer-quality problems do not\ntrigger fallback. Once the Model Gateway commits a streaming response, a subsequent error ends\nthat stream without switching models. For background Responses requests, an uncertain dispatch\nfailure stops retries because the upstream job may already be running.\n\nAccess to a custom `chalk/*` route authorizes its judge-selected model and route-configured fallbacks\nunder that route's public model ID. Each destination must still satisfy the key's provider and\nconnection restrictions and the request's capability requirements. Request-supplied alternatives\nrequire direct-model access to each destination and cannot use route-only (`Explicit`) connections.\nModel-scoped rate limits use the requested route ID for route-owned destinations and the direct,\nconnection-prefixed model ID for request-supplied alternatives.\n\nMissing, disabled, unauthorized, or incompatible candidates are skipped. Admission to the requested\nroute must still succeed before the policy can run. Shared key or usage-pool quota exhaustion stops\nthe whole request; fallback cannot bypass it. The Model Gateway reserves quota once for the\ngeneration plan using the most conservative eligible candidate estimate and checks each attempted\nconnection's limits separately.\n\n[…]\n\nToken-based limits — tokens per minute, and any [usage budget](#usage-budgets) — need a\nconservative token estimate before the Model Gateway forwards a request. A request carrying images,\naudio or video, encrypted content, or a reference to a stored conversation cannot be estimated. The\nModel Gateway rejects that request with HTTP 429 without contacting the provider. Send the\nconversation history inline rather than referencing a stored conversation to avoid this."
+    },
+    "/docs/named-query": {
+      "title": "Named Queries",
+      "sha256": "4f42ea478ff927c296f55cf5a19b22b928b00ae149dcdf17e6cab2a3fe276211",
+      "lines": "1-4, 232-239, 254-259",
+      "content": "# Named Queries\nsource: https://docs.chalk.ai/docs/named-query\n\nTrack and manage named queries in Chalk\n\n[…]\n\n## Ad-hoc query plan caching\n\nDefining [`NamedQuery`](/api-docs#NamedQuery) objects is the recommended way to have your queries\npreplanned on startup, so that planning time does not add to query latency. Preplanning is on by default\n(`CHALK_PRE_PLAN_NAMED_QUERIES=1`). However, sometimes\ndefining [`NamedQuery`](/api-docs#NamedQuery) objects is not ergonomic or possible. For example, if you are\na platform team serving multiple teams, you may not want to define a [`NamedQuery`](/api-docs#NamedQuery) object for every\nquery that your users run.\n\n[…]\n\n## Durable plan cache\n\nPreplanning a large number of ad-hoc queries during boot can take a long time. To shorten it, use the\nDurable Plan Cache. Chalk serializes query **plans** (as opposed to query requests) and writes them to the Durable Plan Cache.\nThese plans will persist across pods and can be pre-loaded (as opposed to planned) into the in-memory plan cache\non next pod startup. Since pre-loading is faster than planning, pod startups will take less time."
+    },
+    "/docs/query-offline": {
+      "title": "Offline Queries",
+      "sha256": "04356488df0cd45bb4595df5d50611547f0de5d408eb2b29569eee8b5ddd928c",
+      "lines": "1-4, 75-85, 162-166, 199-206",
+      "content": "# Offline Queries\nsource: https://docs.chalk.ai/docs/query-offline\n\nFetch offline feature values.\n\n[…]\n\n### Input times\n\nTimestamps can be passed in the [input_times](/api-docs#ChalkClient.offline_query.input_times) argument.\nIf none are provided, Chalk will use the current time.\n\n```py\ninput={\n    User.id: ['id1', 'id1'],\n}\ninput_times=[datetime.now() - timedelta(days=1), datetime.now() - timedelta(days=2)]\n```\n\n[…]\n\n### Recompute features\n\nUsers can request that features (or a subset of features) be recomputed by resolvers\nat query time instead of sampled from the offline store.\nFor more information, see [recompute_features](/api-docs#ChalkClient.offline_query.recompute_features).\n\n[…]\n\n### Storing results in the offline store\n\nSet [`store_offline`](/api-docs#ChalkClient.offline_query.store_offline) to `True` to write the\noutput of an offline query to the offline store. By default, Chalk loads the rows into the offline\nstore in the background after the query completes, so the rows can take some time to appear.\n\nWhen the query targets a [branch](/docs/branches), `store_offline` is ignored and Chalk does not\nwrite results to the offline store."
+    },
+    "/docs/query-traces": {
+      "title": "Query Traces",
+      "sha256": "492b929b4139f19dacebec415017740af0b6f10b1bc0491cf4668a735391c77a",
+      "lines": "1-4, 6-11",
+      "content": "# Query Traces\nsource: https://docs.chalk.ai/docs/query-traces\n\nUse query traces to debug and optimize online query performance.\n\n[…]\n\nChalk provides traces for online queries so you can identify performance bottlenecks and optimize low-latency\nqueries. A trace breaks down every function call, from feature computation to data retrieval, and shows where\ntime is spent.\n\nQuery traces follow OpenTelemetry standards. You view them on the query pages in the Chalk dashboard. By default, Chalk\nkeeps trace data for 7 days and shortens that automatically as storage limits are approached."
+    },
+    "/docs/sandboxes/quick-start": {
+      "title": "Sandbox Quick Start",
+      "sha256": "26a46f6862444cbbd00d5e29ace9ae97fd6f698d7848741ff52c7cabd172d09b",
+      "lines": "1-4, 76-85",
+      "content": "# Sandbox Quick Start\nsource: https://docs.chalk.ai/docs/sandboxes/quick-start\n\nBuild an image, run a script in a Chalk sandbox, and terminate the sandbox.\n\n[…]\n\n## How the example works\n\n`chalkcompute.Sandbox(...).run()` builds the [`Image`](/docs/compute/images), reuses a cached\nbuild when possible, creates the sandbox, and waits for it to become ready.\nLocal files declared with `add_local_file` or `add_local_dir` are uploaded as\npart of the image setup, so `./script.py` is read from the folder you run the\nexample in.\n\n`sandbox.exec` runs a command in the sandbox and waits for it to finish.\n`sandbox.terminate()` stops the sandbox."
+    },
+    "/docs/snowflake": {
+      "title": "Snowflake",
+      "sha256": "534a4405d630dec00f772e9c0a72a7ae0852786894af293902131a3874794a60",
+      "lines": "1-4, 17-28",
+      "content": "# Snowflake\nsource: https://docs.chalk.ai/docs/snowflake\n\nIntegrate with Snowflake.\n\n[…]\n\n## Permissions\n\nTo use Snowflake as a Chalk datasource, the user or role specified in your integration must have the following permissions:\n\n- `USAGE` on the warehouse, database, and schema, plus the external stage if data unloading is configured\n- `SELECT` on all tables and views being queried\n- `CREATE TEMPORARY TABLE` in the schema\n- `DROP` on temporary tables in the schema\n\nChalk creates temporary tables during feature computation to push down filters to optimize your query loads. In addition,\nChalk uses the stages to optimize data unloading."
+    },
+    "/docs/temporal-consistency": {
+      "title": "Temporal Consistency",
+      "sha256": "054f5ee8416e72a163f55ed67ac1ddc0f28fe9bb21fbfe8b32aa953f934f1b21",
+      "lines": "1-4, 16-34, 42-43, 57-86",
+      "content": "# Temporal Consistency\nsource: https://docs.chalk.ai/docs/temporal-consistency\n\nPoint-in-time queries for training data sets.\n\n[…]\n\n## Scenario 1: Historical loan decisions\n\nIn this scenario, we will consider a machine learning model for determining whether to issue loans to businesses based\non their financial performance.\n\nFor each business, we track sales and COGS (cost of goods sold) over time in millions of dollars. We define a `Business`\nfeature class with `sales` and `cogs` features:\n\n```py\nfrom chalk.features import features, FeatureTime\n\n@features\nclass Business:\n    id: int\n    sales: float\n    cogs: float\n    ts: FeatureTime\n```\n\n[…]\n\nIn training, you want to know the observed gross profit and COGS for the business at the time you made the loan without\nknowing the future values of those features.\n\n[…]\n\n### Sample code\n\nChalk allows you to control the time your query considers to be \"now\", which is covered in greater detail in our\n[time](/docs/time#set-query-time) documentation.\n\nTo set the query's \"now\" time, pass [`input_times`](/api-docs#ChalkClient.offline_query.input_times) to\nyour offline queries:\n\n```py\nfrom chalk.client import ChalkClient\n\nt1 = datetime.now() - timedelta(days=365)\nt2 = datetime.now() - timedelta(days=30)\n\ndataset = ChalkClient().offline_query(\n     input={\n         # Sample business 123 twice because we have two input_times\n         Business.id: [123, 123],\n     },\n     # Each element of `input_times` corresponds to the element\n     # with the same index in `input`\n     input_times=[t1, t2],\n     # Sample all features of business.\n     # Alternatively, sample only the features you need:\n     #   output=[Business.sales, Business.cogs]\n     output=[Business],\n)\n```\n\nThis query will return a [Dataset](/docs/datasets) with temporally consistent values for each input time."
+    },
+    "/docs/traces/ai-traces": {
+      "title": "AI Traces",
+      "sha256": "d0a3c4c200c276181829e42ada13081995c1ac9d0723b11716dde04a6c2f1a6c",
+      "lines": "1-4, 127-142, 172-182",
+      "content": "# AI Traces\nsource: https://docs.chalk.ai/docs/traces/ai-traces\n\nView traces from agents and LLM calls, follow agent sessions, and read model calls, tool calls, and token usage in the Chalk dashboard.\n\n[…]\n\n## Read a trace as a conversation\n\nOpen a trace and select the **Thread** tab to read it as a conversation: user and agent messages,\nsystem and developer instructions, and each tool call with its input and output. Click **Show full\ninstruction** to expand a long instruction.\n\n[Interactive example: Read an agent turn as a conversation](https://chalk.ai/marketing-components?pane=ai-trace-thread)\n\n### LLM span details\n\nClick an LLM span to open it. The **Messages** tab shows the prompt and completion messages. The\n**Details** tab shows the model, token counts, estimated cost, timing, generation settings such as\ntemperature, and token usage for the conversation so far. The token bar splits tokens into input,\ncache read, cache write, and output.\n\nTool, agent, and turn spans show their input, output, tool name, call ID, and model.\n\n[…]\n\n### Open a session\n\nClick a session to open it in a side panel with these tabs:\n\n- **Overview**: totals for the session, including turns, spans, wall-clock time, LLM time, tool\n  calls, tokens, cached prompt tokens, estimated cost, errored turns, and the models used.\n- **Timeline**: the session's spans on a timeline.\n- **Turns**: one row per turn, with its model, time to first token, prompt and completion tokens,\n  cache reads, tools called, finish reason, and idle time before the turn.\n- **Conversation**: the full conversation across all turns.\n- **Span List**: every span in the session."
+    },
+    "/docs/windowed-streaming": {
+      "title": "Streaming with Materialized Aggregations",
+      "sha256": "2b14a5abc577f58bc17072a66d278b72ed6afba891c119401b2b345095a0bcb0",
+      "lines": "1-4, 6-15",
+      "content": "# Streaming with Materialized Aggregations\nsource: https://docs.chalk.ai/docs/windowed-streaming\n\nComputing aggregate functions on streams.\n\n[…]\n\n[Windowed features](/docs/aggregations) represent aggregated data pertaining to discrete time buckets.\nUsing [materialized aggregations](/docs/materialized_aggregations) in concert with streams,\nyou can update aggregations on the fly as new streaming data arrives.\n\n[Materialized aggregations](/docs/materialized_aggregations) are a powerful tool\nto compute aggregations over time windows, combining representations of historical data\nwith incoming real-time data to produce accurate and fresh results quickly.\nIf you have a stream resolver that outputs a feature that is related to a feature that uses\na materialized aggregation (more on this later), the materialized aggregations will be updated\nas new messages arrive."
+    },
+    "/docs/workload-settings/readiness-and-shutdown": {
+      "title": "Health checks",
+      "sha256": "becd7d9ceb8eb84b74167b0090369654b102baeffda06db5207863ccda15d5f3",
+      "lines": "1-4, 6-18",
+      "content": "# Health checks\nsource: https://docs.chalk.ai/docs/workload-settings/readiness-and-shutdown\n\nControl when a scaling group or function replica receives traffic.\n\n[…]\n\nReadiness probes apply to [scaling groups](/docs/compute/scaling-groups) and\n[functions](/docs/compute/functions). A function takes `readiness_probe` and\npasses it to the scaling group it runs on. Startup probes apply to\nscaling groups only.\n\nTwo probes control when Chalk treats a replica or a group as ready:\n\n- **Readiness probe** (`readiness_probe`): checks each replica directly, on a\n  repeating schedule. A replica receives traffic only while its readiness probe\n  passes.\n- **Startup probe** (`startup_probe`): checks the group's `web_url` once per\n  deploy. `deploy()` waits until the probe passes, and the group reports the\n  `Unhealthy` status if it does not."
+    }
+  },
+  "functions": [
+    {
+      "name": "chalk.streams.windowed",
+      "name_brief": "windowed",
+      "source": "api",
+      "section": "Features",
+      "url": "https://docs.chalk.ai/api-docs#windowed",
+      "signatures": [
+        "windowed(buckets: str, days: Iterable[int], hours: Iterable[int], minutes: Iterable[int], owner: str | None, tags: Any | None, default: TRich | ellipsis, max_staleness: Duration | ellipsis | None, offline_ttl: Duration | ellipsis | None, version: int | None, etl_offline_to_online: bool | None, min: TRich | None, max: TRich | None, min_length: int | None, max_length: int | None, strict: bool, validations: list[Validation] | None, expression: Underscore | None, offline_expression: Underscore | None, materialization: MaterializationWindowConfig | True | None, description: str | None, name: str | None, encoder: TEncoder[TPrim, TRich] | None, decoder: TDecoder[TPrim, TRich] | None, dtype: pa.DataType | None, typ: Type[Any] | None) -> Windowed[TRich]"
+      ],
+      "parameters": [
+        {
+          "name": "buckets",
+          "type": "str"
+        },
+        {
+          "name": "days",
+          "type": "Iterable[int]"
+        },
+        {
+          "name": "hours",
+          "type": "Iterable[int]"
+        },
+        {
+          "name": "minutes",
+          "type": "Iterable[int]"
+        },
+        {
+          "name": "owner",
+          "type": "str | None"
+        },
+        {
+          "name": "tags",
+          "type": "Any | None"
+        },
+        {
+          "name": "default",
+          "type": "TRich | ellipsis"
+        },
+        {
+          "name": "max_staleness",
+          "type": "Duration | ellipsis | None"
+        },
+        {
+          "name": "offline_ttl",
+          "type": "Duration | ellipsis | None"
+        },
+        {
+          "name": "version",
+          "type": "int | None"
+        },
+        {
+          "name": "etl_offline_to_online",
+          "type": "bool | None"
+        },
+        {
+          "name": "min",
+          "type": "TRich | None"
+        },
+        {
+          "name": "max",
+          "type": "TRich | None"
+        },
+        {
+          "name": "min_length",
+          "type": "int | None"
+        },
+        {
+          "name": "max_length",
+          "type": "int | None"
+        },
+        {
+          "name": "strict",
+          "type": "bool"
+        },
+        {
+          "name": "validations",
+          "type": "list[Validation] | None"
+        },
+        {
+          "name": "expression",
+          "type": "Underscore | None"
+        },
+        {
+          "name": "offline_expression",
+          "type": "Underscore | None"
+        },
+        {
+          "name": "materialization",
+          "type": "MaterializationWindowConfig | True | None"
+        },
+        {
+          "name": "description",
+          "type": "str | None"
+        },
+        {
+          "name": "name",
+          "type": "str | None"
+        },
+        {
+          "name": "encoder",
+          "type": "TEncoder[TPrim, TRich] | None"
+        },
+        {
+          "name": "decoder",
+          "type": "TDecoder[TPrim, TRich] | None"
+        },
+        {
+          "name": "dtype",
+          "type": "pa.DataType | None"
+        },
+        {
+          "name": "typ",
+          "type": "Type[Any] | None"
+        }
+      ],
+      "description": "Create a windowed feature.",
+      "examples": [
+        ">>> from chalk.features import features\n>>> from chalk.streams import windowed, Windowed\n>>> @features\n... class User:\n...     id: int\n...     email_count: Windowed[int] = windowed(days=range(1, 30))\n...     logins: Windowed[int] = windowed(\"10m\", \"1d\", \"30d\")\n>>> User.email_count[\"7d\"]"
+      ]
+    },
+    {
+      "name": "functions.abs",
+      "name_brief": "abs",
+      "source": "api",
+      "section": "Math Functions",
+      "url": "https://docs.chalk.ai/api-docs#abs",
+      "signatures": [
+        "abs(expr: Underscore | Any)"
+      ],
+      "parameters": [
+        {
+          "name": "expr",
+          "type": "Underscore | Any"
+        }
+      ],
+      "description": "Compute the absolute value of a number.",
+      "examples": [
+        ">>> import chalk.functions as F\n>>> from chalk.features import _, features\n>>> @features\n... class Transaction:\n...    id: str\n...    amount: float\n...    amount_abs: float = F.abs(_.amount)"
+      ]
+    },
+    {
+      "name": "functions.st_centroid",
+      "name_brief": "st_centroid",
+      "source": "api",
+      "section": "Miscellaneous",
+      "url": "https://docs.chalk.ai/api-docs#st_centroid",
+      "signatures": [
+        "st_centroid(geom: Underscore | Any)"
+      ],
+      "parameters": [
+        {
+          "name": "geom",
+          "type": "Underscore | Any"
+        }
+      ],
+      "description": "Return the centroid of a geometry as a point (WKB).",
+      "examples": [
+        ">>> import chalk.functions as F\n>>> from chalk.features import _, features\n>>> @features\n... class Shape:\n...     id: str\n...     geom: bytes\n...     centroid: bytes = F.st_centroid(_.geom)"
+      ]
+    },
+    {
+      "name": "abs",
+      "name_brief": "abs",
+      "source": "chalksql",
+      "section": "Numeric Functions",
+      "url": "https://docs.chalk.ai/chalksql-docs#abs",
+      "signatures": [
+        "abs(x: int64) -> int64",
+        "abs(x: double) -> double"
+      ],
+      "parameters": [
+        {
+          "name": "x",
+          "type": "int64"
+        }
+      ],
+      "description": "Returns the absolute value of a number.",
+      "examples": [
+        "SELECT abs(-42);"
+      ]
+    },
+    {
+      "name": "list_count",
+      "name_brief": "list_count",
+      "source": "chalksql",
+      "section": "Array Functions",
+      "url": "https://docs.chalk.ai/chalksql-docs#list_count",
+      "signatures": [
+        "list_count(x)"
+      ],
+      "description": "Alias for <a href=\"#cardinality\">cardinality</a>."
+    },
+    {
+      "name": "st_centroid",
+      "name_brief": "st_centroid",
+      "source": "chalksql",
+      "section": "Geometry Functions",
+      "url": "https://docs.chalk.ai/chalksql-docs#st_centroid",
+      "signatures": [
+        "st_centroid(x: large_binary) -> large_binary"
+      ],
+      "parameters": [
+        {
+          "name": "x",
+          "type": "large_binary"
+        }
+      ],
+      "description": "Returns the centroid of a point, line, polygon, or their multi-geometry equivalents. Returns NULL for empty input."
+    },
+    {
+      "name": "ChalkClient.offline_query",
+      "name_brief": "offline_query",
+      "source": "api",
+      "section": "Client",
+      "url": "https://docs.chalk.ai/api-docs#ChalkClient.offline_query",
+      "signatures": [
+        "ChalkClient.offline_query(input: 'Union[QueryInput, OfflineQueryInputUri, ChalkDfDataFrame] | None' = None, input_times: 'Sequence[datetime] | datetime | None' = None, output: 'Sequence[FeatureReference]' = (), required_output: 'Sequence[FeatureReference]' = (), environment: 'EnvironmentId | None' = None, dataset_name: 'str | None' = None, branch: 'BranchId | None' = Ellipsis, correlation_id: 'str | None' = None, query_context: 'Mapping[str, Union[str, int, float, bool, None]] | str | None' = None, max_samples: 'int | None' = None, wait: 'bool' = False, show_progress: 'bool | ellipsis' = Ellipsis, timeout: 'float | timedelta | ellipsis | None' = Ellipsis, recompute_features: 'bool | list[FeatureReference]' = False, sample_features: 'list[FeatureReference] | None' = None, lower_bound: 'datetime | timedelta | str | None' = None, upper_bound: 'datetime | timedelta | str | None' = None, lower_bound_inserted_at: 'datetime | timedelta | str | None' = None, upper_bound_inserted_at: 'datetime | timedelta | str | None' = None, store_plan_stages: 'bool' = False, explain: 'bool' = False, tags: 'list[str] | None' = None, required_resolver_tags: 'list[str] | None' = None, planner_options: 'Mapping[str, Union[str, int, bool]] | None' = None, spine_sql_query: 'str | None' = None, resources: 'ResourceRequests | None' = None, run_asynchronously: 'bool' = False, store_online: 'bool' = False, store_offline: 'bool' = False, num_shards: 'int | None' = None, num_workers: 'int | None' = None, completion_deadline: 'Union[timedelta, OfflineQueryDeadlineOptions, None]' = None, max_retries: 'int | None' = None, query_name: 'str | None' = None, query_name_version: 'str | None' = None, *, input_sql: 'str | None' = None, use_metaplanner: 'bool | None' = None, unload_resolvers: 'UnloadResolvers' = None, feature_for_lower_upper_bound: 'FeatureReference | None' = None, write_to: 'str | IcebergWriteTo | None' = None, input_checks: 'Collection[Union[str, DataQualityCheck]]' = (), output_checks: 'Collection[Union[str, DataQualityCheck]]' = (), namespace_filters: 'Mapping[str, NamespaceFilter | Mapping[str, datetime | None]] | None' = None) -> 'Dataset'"
+      ],
+      "class_name": "ChalkClient",
+      "sdk_version": "2.172.0",
+      "parameters": [
+        {
+          "name": "input",
+          "type": "Union[QueryInput, OfflineQueryInputUri, ChalkDfDataFrame] | None"
+        },
+        {
+          "name": "input_times",
+          "type": "Sequence[datetime] | datetime | None"
+        },
+        {
+          "name": "output",
+          "type": "Sequence[FeatureReference]"
+        },
+        {
+          "name": "required_output",
+          "type": "Sequence[FeatureReference]"
+        },
+        {
+          "name": "environment",
+          "type": "EnvironmentId | None"
+        },
+        {
+          "name": "dataset_name",
+          "type": "str | None"
+        },
+        {
+          "name": "branch",
+          "type": "BranchId | None"
+        },
+        {
+          "name": "correlation_id",
+          "type": "str | None"
+        },
+        {
+          "name": "query_context",
+          "type": "Mapping[str, Union[str, int, float, bool, None]] | str | None"
+        },
+        {
+          "name": "max_samples",
+          "type": "int | None"
+        },
+        {
+          "name": "wait",
+          "type": "bool"
+        },
+        {
+          "name": "show_progress",
+          "type": "bool | ellipsis"
+        },
+        {
+          "name": "timeout",
+          "type": "float | timedelta | ellipsis | None"
+        },
+        {
+          "name": "recompute_features",
+          "type": "bool | list[FeatureReference]"
+        },
+        {
+          "name": "sample_features",
+          "type": "list[FeatureReference] | None"
+        },
+        {
+          "name": "lower_bound",
+          "type": "datetime | timedelta | str | None"
+        },
+        {
+          "name": "upper_bound",
+          "type": "datetime | timedelta | str | None"
+        },
+        {
+          "name": "lower_bound_inserted_at",
+          "type": "datetime | timedelta | str | None"
+        },
+        {
+          "name": "upper_bound_inserted_at",
+          "type": "datetime | timedelta | str | None"
+        },
+        {
+          "name": "store_plan_stages",
+          "type": "bool"
+        },
+        {
+          "name": "explain",
+          "type": "bool"
+        },
+        {
+          "name": "tags",
+          "type": "list[str] | None"
+        },
+        {
+          "name": "required_resolver_tags",
+          "type": "list[str] | None"
+        },
+        {
+          "name": "planner_options",
+          "type": "Mapping[str, Union[str, int, bool]] | None"
+        },
+        {
+          "name": "spine_sql_query",
+          "type": "str | None"
+        },
+        {
+          "name": "resources",
+          "type": "ResourceRequests | None"
+        },
+        {
+          "name": "run_asynchronously",
+          "type": "bool"
+        },
+        {
+          "name": "store_online",
+          "type": "bool"
+        },
+        {
+          "name": "store_offline",
+          "type": "bool"
+        },
+        {
+          "name": "num_shards",
+          "type": "int | None"
+        },
+        {
+          "name": "num_workers",
+          "type": "int | None"
+        },
+        {
+          "name": "completion_deadline",
+          "type": "Union[timedelta, OfflineQueryDeadlineOptions, None]"
+        },
+        {
+          "name": "max_retries",
+          "type": "int | None"
+        },
+        {
+          "name": "query_name",
+          "type": "str | None"
+        },
+        {
+          "name": "query_name_version",
+          "type": "str | None"
+        },
+        {
+          "name": "input_sql",
+          "type": "str | None"
+        },
+        {
+          "name": "use_metaplanner",
+          "type": "bool | None"
+        },
+        {
+          "name": "unload_resolvers",
+          "type": "UnloadResolvers"
+        },
+        {
+          "name": "feature_for_lower_upper_bound",
+          "type": "FeatureReference | None"
+        },
+        {
+          "name": "write_to",
+          "type": "str | IcebergWriteTo | None"
+        },
+        {
+          "name": "input_checks",
+          "type": "Collection[Union[str, DataQualityCheck]]"
+        },
+        {
+          "name": "output_checks",
+          "type": "Collection[Union[str, DataQualityCheck]]"
+        },
+        {
+          "name": "namespace_filters",
+          "type": "Mapping[str, NamespaceFilter | Mapping[str, datetime | None]] | None"
+        }
+      ],
+      "description": "Compute feature values from the offline store or by running offline/online resolvers.",
+      "examples": [
+        ">>> from chalk.client import ChalkClient\n>>> uids = [1, 2, 3, 4]\n>>> at = datetime.now(tz=timezone.utc)\n>>> dataset = ChalkClient().offline_query(\n...     input={\n...         User.id: uids,\n...     },\n...     input_times=[at] * len(uids),\n...     output=[\n...         User.id,\n...         User.fullname,\n...         User.email,\n...         User.name_email_match_score,\n...     ],\n...     run_asynchronously=True,\n...     resources={'cpu': '8', 'memory': '15Gi'},\n...     dataset_name='my_dataset'\n... )\n>>> df = dataset.get_data_as_pandas()"
+      ]
+    },
+    {
+      "name": "chalkcompute.Sandbox.run",
+      "name_brief": "run",
+      "source": "compute",
+      "section": "Sandbox",
+      "url": "https://docs.chalk.ai/compute-docs#Sandbox.run",
+      "signatures": [
+        "chalkcompute.Sandbox.run(*, wait: 'bool' = True, poll_interval: 'float | None' = None, timeout: 'float' = 600.0) -> 'Sandbox'"
+      ],
+      "class_name": "Sandbox",
+      "sdk_version": "2.15.8",
+      "parameters": [
+        {
+          "name": "wait",
+          "type": "bool"
+        },
+        {
+          "name": "poll_interval",
+          "type": "float | None"
+        },
+        {
+          "name": "timeout",
+          "type": "float"
+        }
+      ],
+      "description": "Create the sandbox and optionally wait until it is ready."
+    },
+    {
+      "name": "chalkcompute.Sandbox.exec",
+      "name_brief": "exec",
+      "source": "compute",
+      "section": "Sandbox",
+      "url": "https://docs.chalk.ai/compute-docs#Sandbox.exec",
+      "signatures": [
+        "chalkcompute.Sandbox.exec(command: 'str', *args: 'str', timeout_secs: 'int | None' = None, workdir: 'str | None' = None, env: 'dict[str, str] | None' = None, auto_reattach: 'bool' = True) -> 'ExecResult'"
+      ],
+      "class_name": "Sandbox",
+      "sdk_version": "2.15.8",
+      "parameters": [
+        {
+          "name": "command",
+          "type": "str"
+        },
+        {
+          "name": "args",
+          "type": "str"
+        },
+        {
+          "name": "timeout_secs",
+          "type": "int | None"
+        },
+        {
+          "name": "workdir",
+          "type": "str | None"
+        },
+        {
+          "name": "env",
+          "type": "dict[str, str] | None"
+        },
+        {
+          "name": "auto_reattach",
+          "type": "bool"
+        }
+      ],
+      "description": "Execute a command and wait for it to complete."
+    },
+    {
+      "name": "chalkcompute.Sandbox.terminate",
+      "name_brief": "terminate",
+      "source": "compute",
+      "section": "Sandbox",
+      "url": "https://docs.chalk.ai/compute-docs#Sandbox.terminate",
+      "signatures": [
+        "chalkcompute.Sandbox.terminate(grace_period_seconds: 'int | None' = None, *, volume_commit_policy: 'VolumeCommitPolicy | None' = None) -> 'None'"
+      ],
+      "class_name": "Sandbox",
+      "sdk_version": "2.15.8",
+      "parameters": [
+        {
+          "name": "grace_period_seconds",
+          "type": "int | None"
+        },
+        {
+          "name": "volume_commit_policy",
+          "type": "VolumeCommitPolicy | None"
+        }
+      ],
+      "description": "Terminate this sandbox."
+    },
+    {
+      "name": "chalkcompute.Sandbox",
+      "name_brief": "Sandbox",
+      "source": "compute",
+      "section": "Sandbox",
+      "url": "https://docs.chalk.ai/compute-docs#Sandbox",
+      "signatures": [
+        "chalkcompute.Sandbox(*, image: 'str | Image | None' = None, name: 'str | None' = None, cpu: 'str | None' = None, memory: 'str | None' = None, gpu: 'str | None' = None, env: 'Mapping[str, str | Secret | OIDCTokenFile] | None' = None, secrets: 'list[Secret] | None' = None, volumes: '_VolumeList | None' = None, port: 'int | None' = None, authenticated: 'bool | None' = None, entrypoint: 'list[str] | None' = None, lifetime: 'str | None' = None, security_policy: 'ContainerSecurityPolicy | None' = None, network_policy: 'NetworkPolicy | None' = None, compute_class: 'ComputeClass | None' = None, runtime: 'Runtime | None' = None, execution_target: 'ExecutionBackend | None' = None, resource_detectors: 'Sequence[ResourceDetector] | None' = None, host_pool_id: 'str | None' = None, tags: 'dict[str, str] | None' = None, restart_policy: 'RestartPolicy | None' = None, chalk_identity: 'bool | ChalkIdentity | None' = None, group_limits: 'SandboxGroupLimits | None' = None, managed_ssh: 'Mapping[str, SSHDest] | Sequence[SSHDest] | None' = None, tracing: 'TracingPolicyConfig | None' = None, trace_syscalls: 'Sequence[str]' = (), chalk_client: 'Any | None' = None, sandbox_client: 'SandboxClient | None' = None, client: 'Any | None' = None, sandbox_id: 'str | None' = None)"
+      ],
+      "class_name": "Sandbox",
+      "sdk_version": "2.15.8",
+      "parameters": [
+        {
+          "name": "image",
+          "type": "str | Image | None"
+        },
+        {
+          "name": "name",
+          "type": "str | None"
+        },
+        {
+          "name": "cpu",
+          "type": "str | None"
+        },
+        {
+          "name": "memory",
+          "type": "str | None"
+        },
+        {
+          "name": "gpu",
+          "type": "str | None"
+        },
+        {
+          "name": "env",
+          "type": "Mapping[str, str | Secret | OIDCTokenFile] | None"
+        },
+        {
+          "name": "secrets",
+          "type": "list[Secret] | None"
+        },
+        {
+          "name": "volumes",
+          "type": "_VolumeList | None"
+        },
+        {
+          "name": "port",
+          "type": "int | None"
+        },
+        {
+          "name": "authenticated",
+          "type": "bool | None"
+        },
+        {
+          "name": "entrypoint",
+          "type": "list[str] | None"
+        },
+        {
+          "name": "lifetime",
+          "type": "str | None"
+        },
+        {
+          "name": "security_policy",
+          "type": "ContainerSecurityPolicy | None"
+        },
+        {
+          "name": "network_policy",
+          "type": "NetworkPolicy | None"
+        },
+        {
+          "name": "compute_class",
+          "type": "ComputeClass | None"
+        },
+        {
+          "name": "runtime",
+          "type": "Runtime | None"
+        },
+        {
+          "name": "execution_target",
+          "type": "ExecutionBackend | None"
+        },
+        {
+          "name": "resource_detectors",
+          "type": "Sequence[ResourceDetector] | None"
+        },
+        {
+          "name": "host_pool_id",
+          "type": "str | None"
+        },
+        {
+          "name": "tags",
+          "type": "dict[str, str] | None"
+        },
+        {
+          "name": "restart_policy",
+          "type": "RestartPolicy | None"
+        },
+        {
+          "name": "chalk_identity",
+          "type": "bool | ChalkIdentity | None"
+        },
+        {
+          "name": "group_limits",
+          "type": "SandboxGroupLimits | None"
+        },
+        {
+          "name": "managed_ssh",
+          "type": "Mapping[str, SSHDest] | Sequence[SSHDest] | None"
+        },
+        {
+          "name": "tracing",
+          "type": "TracingPolicyConfig | None"
+        },
+        {
+          "name": "trace_syscalls",
+          "type": "Sequence[str]"
+        },
+        {
+          "name": "chalk_client",
+          "type": "Any | None"
+        },
+        {
+          "name": "sandbox_client",
+          "type": "SandboxClient | None"
+        },
+        {
+          "name": "client",
+          "type": "Any | None"
+        },
+        {
+          "name": "sandbox_id",
+          "type": "str | None"
+        }
+      ],
+      "description": "Configure a sandbox to be created by `run`."
+    },
+    {
+      "name": "chalkcompute.RemoteFunction.from_version_id",
+      "name_brief": "from_version_id",
+      "source": "compute",
+      "section": "Remote Function",
+      "url": "https://docs.chalk.ai/compute-docs#RemoteFunction.from_version_id",
+      "signatures": [
+        "chalkcompute.RemoteFunction.from_version_id(version_id: 'str', *, chalk_client: 'Any | None' = None, call_timeout: 'float | None' = 60.0) -> 'RemoteFunction'"
+      ],
+      "class_name": "RemoteFunction",
+      "sdk_version": "2.15.8",
+      "parameters": [
+        {
+          "name": "version_id",
+          "type": "str"
+        },
+        {
+          "name": "chalk_client",
+          "type": "Any | None"
+        },
+        {
+          "name": "call_timeout",
+          "type": "float | None"
+        }
+      ],
+      "description": "Attach through an immutable version ID."
+    },
+    {
+      "name": "chalkcompute.ScalingGroup.deploy",
+      "name_brief": "deploy",
+      "source": "compute",
+      "section": "Scaling Group",
+      "url": "https://docs.chalk.ai/compute-docs#ScalingGroup.deploy",
+      "signatures": [
+        "chalkcompute.ScalingGroup.deploy(*, poll_interval: 'float' = 0.5, build_timeout: 'float' = 600.0, ready_timeout: 'float' = 300.0) -> 'ScalingGroup'"
+      ],
+      "class_name": "ScalingGroup",
+      "sdk_version": "2.15.8",
+      "parameters": [
+        {
+          "name": "poll_interval",
+          "type": "float"
+        },
+        {
+          "name": "build_timeout",
+          "type": "float"
+        },
+        {
+          "name": "ready_timeout",
+          "type": "float"
+        }
+      ],
+      "description": "Build the image, upload local files, and create the scaling group."
+    },
+    {
+      "name": "chalkcompute.ScalingGroup",
+      "name_brief": "ScalingGroup",
+      "source": "compute",
+      "section": "Scaling Group",
+      "url": "https://docs.chalk.ai/compute-docs#ScalingGroup",
+      "signatures": [
+        "chalkcompute.ScalingGroup(*, image: '_Image | str', name: 'str | None' = None, cpu: 'str | None' = None, compute_class: 'ComputeClass | None' = None, network_policy: 'NetworkPolicy | None' = None, execution_target: 'ExecutionBackend | None' = None, memory: 'str | None' = None, gpu: 'str | None' = None, env: 'Mapping[str, str | _Secret] | None' = None, secrets: 'list[_Secret] | None' = None, volumes: 'list[tuple[str | Volume, str] | Volume | VolumeMount] | None' = None, entrypoint: 'list[str] | None' = None, port: 'int | None' = 8080, protocol: 'str' = 'http', authenticated: 'bool | None' = None, min_replicas: 'int' = 1, max_replicas: 'int' = 1, readiness_probe: 'ReadinessProbe | None' = None, startup_probe: 'StartupProbe | None' = None, shutdown_delay_seconds: 'int | None' = None, scaling_interval_seconds: 'int | None' = None, target_cpu_utilization_percentage: 'int | None' = None, target_gpu_utilization_percentage: 'int | None' = None, cron_scaling_trigger: 'CronScalingTrigger | None' = None, scale_from_zero_request_policy: 'ScaleFromZeroRequestPolicy | None' = None, workflow_task_queue: 'str | None' = None, tags: 'dict[str, str] | None' = None, metadata: 'Mapping[str, str] | None' = None, chalk_identity: 'bool | ChalkIdentity' = False, tracing: 'TracingPolicyConfig | None' = None, chalk_client: 'Any | None' = None)"
+      ],
+      "class_name": "ScalingGroup",
+      "sdk_version": "2.15.8",
+      "parameters": [
+        {
+          "name": "image",
+          "type": "_Image | str"
+        },
+        {
+          "name": "name",
+          "type": "str | None"
+        },
+        {
+          "name": "cpu",
+          "type": "str | None"
+        },
+        {
+          "name": "compute_class",
+          "type": "ComputeClass | None"
+        },
+        {
+          "name": "network_policy",
+          "type": "NetworkPolicy | None"
+        },
+        {
+          "name": "execution_target",
+          "type": "ExecutionBackend | None"
+        },
+        {
+          "name": "memory",
+          "type": "str | None"
+        },
+        {
+          "name": "gpu",
+          "type": "str | None"
+        },
+        {
+          "name": "env",
+          "type": "Mapping[str, str | _Secret] | None"
+        },
+        {
+          "name": "secrets",
+          "type": "list[_Secret] | None"
+        },
+        {
+          "name": "volumes",
+          "type": "list[tuple[str | Volume, str] | Volume | VolumeMount] | None"
+        },
+        {
+          "name": "entrypoint",
+          "type": "list[str] | None"
+        },
+        {
+          "name": "port",
+          "type": "int | None"
+        },
+        {
+          "name": "protocol",
+          "type": "str"
+        },
+        {
+          "name": "authenticated",
+          "type": "bool | None"
+        },
+        {
+          "name": "min_replicas",
+          "type": "int"
+        },
+        {
+          "name": "max_replicas",
+          "type": "int"
+        },
+        {
+          "name": "readiness_probe",
+          "type": "ReadinessProbe | None"
+        },
+        {
+          "name": "startup_probe",
+          "type": "StartupProbe | None"
+        },
+        {
+          "name": "shutdown_delay_seconds",
+          "type": "int | None"
+        },
+        {
+          "name": "scaling_interval_seconds",
+          "type": "int | None"
+        },
+        {
+          "name": "target_cpu_utilization_percentage",
+          "type": "int | None"
+        },
+        {
+          "name": "target_gpu_utilization_percentage",
+          "type": "int | None"
+        },
+        {
+          "name": "cron_scaling_trigger",
+          "type": "CronScalingTrigger | None"
+        },
+        {
+          "name": "scale_from_zero_request_policy",
+          "type": "ScaleFromZeroRequestPolicy | None"
+        },
+        {
+          "name": "workflow_task_queue",
+          "type": "str | None"
+        },
+        {
+          "name": "tags",
+          "type": "dict[str, str] | None"
+        },
+        {
+          "name": "metadata",
+          "type": "Mapping[str, str] | None"
+        },
+        {
+          "name": "chalk_identity",
+          "type": "bool | ChalkIdentity"
+        },
+        {
+          "name": "tracing",
+          "type": "TracingPolicyConfig | None"
+        },
+        {
+          "name": "chalk_client",
+          "type": "Any | None"
+        }
+      ],
+      "description": "A managed scaling group backed by `ScalingGroupManagerService`."
+    },
+    {
+      "name": "chalkcompute.Evaluation.create",
+      "name_brief": "create",
+      "source": "compute",
+      "section": "Evaluation",
+      "url": "https://docs.chalk.ai/compute-docs#Evaluation.create",
+      "signatures": [
+        "chalkcompute.Evaluation.create(name: 'str', *, dataset: 'DatasetRevisionRef | DatasetRevisionLike | DatasetNameLike', task: 'DeployedFunction', scorers: 'Sequence[DeployedFunction | SqlExpression]', metadata: 'Mapping[str, Any] | None' = None, suite_id: 'str | None' = None, chalk_client: 'Any | None' = None) -> 'Evaluation'"
+      ],
+      "class_name": "Evaluation",
+      "sdk_version": "2.15.8",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "str"
+        },
+        {
+          "name": "dataset",
+          "type": "DatasetRevisionRef | DatasetRevisionLike | DatasetNameLike"
+        },
+        {
+          "name": "task",
+          "type": "DeployedFunction"
+        },
+        {
+          "name": "scorers",
+          "type": "Sequence[DeployedFunction | SqlExpression]"
+        },
+        {
+          "name": "metadata",
+          "type": "Mapping[str, Any] | None"
+        },
+        {
+          "name": "suite_id",
+          "type": "str | None"
+        },
+        {
+          "name": "chalk_client",
+          "type": "Any | None"
+        }
+      ],
+      "description": "Create an evaluation from deployed function handles."
+    },
+    {
+      "name": "chalkcompute.EvaluationRun.from_id",
+      "name_brief": "from_id",
+      "source": "compute",
+      "section": "Evaluation",
+      "url": "https://docs.chalk.ai/compute-docs#EvaluationRun.from_id",
+      "signatures": [
+        "chalkcompute.EvaluationRun.from_id(evaluation_run_id: 'str', *, chalk_client: 'Any | None' = None) -> 'EvaluationRun'"
+      ],
+      "class_name": "EvaluationRun",
+      "sdk_version": "2.15.8",
+      "parameters": [
+        {
+          "name": "evaluation_run_id",
+          "type": "str"
+        },
+        {
+          "name": "chalk_client",
+          "type": "Any | None"
+        }
+      ],
+      "description": "Attach to an existing evaluation run by identifier."
+    },
+    {
+      "name": "chalkcompute.EvaluationRun.rescore",
+      "name_brief": "rescore",
+      "source": "compute",
+      "section": "Evaluation",
+      "url": "https://docs.chalk.ai/compute-docs#EvaluationRun.rescore",
+      "signatures": [
+        "chalkcompute.EvaluationRun.rescore(*, scorers: 'Sequence[DeployedFunction | SqlExpression] | None' = None, evaluation: 'Evaluation | str | None' = None, name: 'str | None' = None, metadata: 'Mapping[str, Any] | None' = None) -> 'EvaluationRun'"
+      ],
+      "class_name": "EvaluationRun",
+      "sdk_version": "2.15.8",
+      "parameters": [
+        {
+          "name": "scorers",
+          "type": "Sequence[DeployedFunction | SqlExpression] | None"
+        },
+        {
+          "name": "evaluation",
+          "type": "Evaluation | str | None"
+        },
+        {
+          "name": "name",
+          "type": "str | None"
+        },
+        {
+          "name": "metadata",
+          "type": "Mapping[str, Any] | None"
+        }
+      ],
+      "description": "Score this run's outputs again without re-running the task."
+    },
+    {
+      "name": "chalkcompute.DatasetRevisionRef",
+      "name_brief": "DatasetRevisionRef",
+      "source": "compute",
+      "section": "Evaluation",
+      "url": "https://docs.chalk.ai/compute-docs#DatasetRevisionRef",
+      "signatures": [
+        "chalkcompute.DatasetRevisionRef(dataset_id: 'str | None' = None, revision_id: 'str | None' = None, dataset_name: 'str | None' = None)"
+      ],
+      "class_name": "DatasetRevisionRef",
+      "sdk_version": "2.15.8",
+      "parameters": [
+        {
+          "name": "dataset_id",
+          "type": "str | None"
+        },
+        {
+          "name": "revision_id",
+          "type": "str | None"
+        },
+        {
+          "name": "dataset_name",
+          "type": "str | None"
+        }
+      ],
+      "description": "A reference to a specific revision or a dataset's latest revision."
+    }
+  ]
+}

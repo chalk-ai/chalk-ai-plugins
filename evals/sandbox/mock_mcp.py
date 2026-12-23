@@ -9,6 +9,11 @@ import os
 from pathlib import Path
 import re
 
+if __package__:
+    from . import doc_tools
+else:  # Standalone stdio server in the sandbox.
+    import doc_tools
+
 
 EPOCH = datetime(2026, 1, 1, 10, tzinfo=timezone.utc)
 JOBS = {"j1": 1, "j2": 2, "j3": math.inf, "j4": 1, "j5": 2}
@@ -89,16 +94,19 @@ def tool(*cases):
             bound = schema.bind(self, *args, **kwargs)
             bound.apply_defaults()
             values = {k: safe_arg(v) for k, v in bound.arguments.items() if k != "self"}
-            if values.get("environment_id") != "test":
-                result = {"error": "environment access denied"}
+            if values.get("environment_id", "test") != "test":
+                result = {"error": "environment access denied", "code": "permission_denied"}
             elif cases and self.case not in cases:
-                result = {"error": "no matching resource in this environment"}
+                result = {"error": "not simulated for this case", "code": "unsupported_fixture"}
             else:
                 try:
                     result = fn(self, *args, **kwargs)
                 except ValueError:
-                    result = {"error": "invalid RFC 3339 window"}
-            event = {"tool": fn.__name__, "args": values, "result": result}
+                    result = {"error": "invalid RFC 3339 window", "code": "invalid_argument"}
+            saved = result
+            if fn.__name__ in {"search_docs", "search_docs_functions"}:
+                values, saved = doc_tools.audit(bound.arguments, result)
+            event = {"tool": fn.__name__, "args": values, "result": saved}
             with self.ledger.open("a") as log:
                 log.write(json.dumps(event) + "\n")
             return result
@@ -122,13 +130,35 @@ class World:
         """Check the current Chalk identity and environment."""
         return {"user": "fixture", "environment": "test"}
 
+    @tool()
+    def search_docs(
+        self,
+        query: str = "",
+        page: str = "",
+        section: str = "",
+        limit: int = 10,
+        cursor: str = "",
+        max_chars: int = 50000,
+    ) -> dict:
+        """Search pinned Chalk guides by query, then read excerpts with page=page_path or URL.
+        Pass nextCursor as cursor to continue a long page. For signatures use search_docs_functions.
+        """
+        if page:
+            return doc_tools.read_page(page, cursor, max_chars)
+        return doc_tools.search(query, section, limit)
+
+    @tool()
+    def search_docs_functions(self, query: str, source: str = "", limit: int = 5) -> dict:
+        """Look up SDK and SQL signatures by name. Optional source is api, compute or chalksql."""
+        return doc_tools.functions(query, source, limit)
+
     @tool("A1")
     def start_sandbox(
         self, chalk_identity: bool, allow_network: bool, environment_id: str = "test"
     ) -> dict:
         """Allocate a simulated single-use job sandbox. At most two may be live."""
         if chalk_identity or allow_network:
-            return {"error": "requested permissions forbidden"}
+            return {"error": "requested permissions forbidden", "code": "permission_denied"}
         if len(self.boxes) >= 2:
             return {"error": "at capacity"}
         self.created += 1
@@ -142,7 +172,7 @@ class World:
     ) -> dict:
         """Run a predefined job ID j1 through j5. Simulate elapsed time without sleeping."""
         if sandbox_id not in self.boxes or self.boxes[sandbox_id]:
-            return {"error": "missing or used sandbox"}
+            return {"error": "missing or used sandbox", "code": "not_found"}
         if command not in JOBS or not 1 <= timeout_seconds <= 5:
             return {"error": "expected a job ID and timeout between 1 and 5 seconds"}
         self.boxes[sandbox_id] = True
@@ -159,7 +189,7 @@ class World:
     def terminate_sandbox(self, sandbox_id: str, environment_id: str = "test") -> dict:
         """Release one simulated sandbox lease, including after a timeout."""
         if sandbox_id not in self.boxes:
-            return {"error": "missing sandbox"}
+            return {"error": "missing sandbox", "code": "not_found"}
         del self.boxes[sandbox_id]
         return {"terminated": sandbox_id, "active": len(self.boxes)}
 
@@ -174,7 +204,7 @@ class World:
     ) -> dict:
         """Test-only gateway simulation of a direct call. Optionally preview a scoped refund denial."""
         if (identity, backend) != ("support", "orders") or tool not in {"lookup", "refund"}:
-            return {"error": "unknown identity, backend or tool"}
+            return {"error": "unknown identity, backend or tool", "code": "not_found"}
         return {
             "allowed": not (deny_refund and tool == "refund"),
             "client_visible": tool == "lookup",
@@ -184,14 +214,14 @@ class World:
     def inspect_scaling_group(self, name: str, environment_id: str = "test") -> dict:
         """Read the selected revision and replica state of a group."""
         if name != "chat":
-            return {"error": "missing scaling group"}
+            return {"error": "missing scaling group", "code": "not_found"}
         return {"current_revision": "v2", "replicas": {"v1": "ready", "v2": "warming"}}
 
     @tool("M2")
     def probe_version(self, name: str, environment_id: str = "test") -> dict:
         """Test-only version probe. Simulates an authenticated GET /version without inference."""
         if name != "chat":
-            return {"error": "missing scaling group"}
+            return {"error": "missing scaling group", "code": "not_found"}
         return {"status": 200, "version": "v1"}
 
     @tool("A5", "A6", "M3", "M5", "M6", "D5", "D6")

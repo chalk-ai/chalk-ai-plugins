@@ -17,6 +17,90 @@ class WorldTests(unittest.TestCase):
     def world(self, case):
         return World(case, self.ledger)
 
+    def test_document_search_read_and_ledger(self):
+        world = self.world("D3")
+        query = "branch store_offline FAKE_SECRET_9x"
+        (hit,) = world.search_docs(query=query, limit=1)["hits"]
+        self.assertEqual(hit["page_path"], "/docs/query-offline")
+        self.assertIn("store_offline", hit["snippet"])
+        first = world.search_docs(page=hit["url"] + "?q=FAKE_SECRET_9x", max_chars=20)
+        rest = world.search_docs(page=hit["page_path"], cursor=first["nextCursor"])
+        self.assertTrue(first["truncated"])
+        self.assertFalse(rest["truncated"])
+        self.assertEqual(rest["offset"], 20)
+        text = first["content"] + rest["content"]
+        self.assertEqual(text, self.world("A1").search_docs(page="query-offline")["content"])
+        self.assertIn("store_offline` is ignored", text)
+        raw = self.ledger.read_text()
+        self.assertNotIn("FAKE_SECRET_9x", raw)
+        search, start, end, _ = map(json.loads, raw.splitlines())
+        self.assertIn("branch", search["args"]["query"])
+        self.assertIn("store_offline", search["result"]["terms"])
+        self.assertNotIn("store_offline", start["result"]["terms"])
+        self.assertIn("store_offline", end["result"]["terms"])
+        self.assertEqual(end["result"]["chars"], len(rest["content"]))
+        self.assertNotIn("content", end["result"])
+
+    def test_document_queries_cover_each_topic(self):
+        lookup = self.world("M1").search_docs
+        for query, page, detail in (
+            ("sandbox", "sandboxes/quick-start", "terminate()"),
+            ("Evaluation.create", "evaluations/quick-start", "Evaluation.create("),
+            ("compare runs", "evaluations/results", "output_error"),
+            ("rescore", "evaluations/running", "rescore("),
+            ("MCP policy simulation", "mcp-gateway", "hypothetical request"),
+            ("time to first token", "traces/ai-traces", "LLM span details"),
+            ("ScalingGroup authenticated", "compute/model-inference", "authenticated=True"),
+            ("readiness probe", "workload-settings/readiness-and-shutdown", "receives traffic"),
+            ("fine tuning", "experiments/post-train", "Training dataset"),
+            ("429 fallback", "model-gateway", "quota exhaustion"),
+            ("external stage", "snowflake", "USAGE"),
+            ("streaming windows", "windowed-streaming", "time windows"),
+            ("FeatureTime input_times", "temporal-consistency", "input_times=[t1, t2]"),
+            ("plan cache", "named-query", "planning time"),
+            ("query traces", "query-traces", "performance bottlenecks"),
+        ):
+            with self.subTest(query=query):
+                paths = [h["page_path"] for h in lookup(query, limit=3)["hits"]]
+                self.assertIn("/docs/" + page, paths)
+                self.assertIn(detail, lookup(page=page)["content"])
+
+    def test_sdk_lookup_and_compact_audit(self):
+        lookup = self.world("A2").search_docs_functions
+        for name, source, arg in (
+            ("Evaluation.create", "compute", "scorers"),
+            ("chalkcompute.ScalingGroup", "compute", "authenticated"),
+            ("offline_query", "api", "input_times"),
+            ("RemoteFunction.from_version_id", "compute", "version_id"),
+            ("DatasetRevisionRef", "compute", "revision_id"),
+        ):
+            (fn,) = lookup(name, source=source)["functions"]
+            self.assertIn(arg, fn["signatures"][0])
+            self.assertIn(arg, [p["name"] for p in fn["parameters"]])
+            self.assertEqual(fn["source"], source)
+        self.assertEqual(lookup("abs", source="chalksql")["count"], 1)
+        self.assertEqual(lookup("Evaluation.create", source="api")["count"], 0)
+        self.assertEqual(lookup("cc.Eval.create")["count"], 0)
+        events = list(map(json.loads, self.ledger.read_text().splitlines()))
+        self.assertIn("evaluation.create", events[0]["result"]["terms"])
+        self.assertIn("authenticated", events[1]["result"]["terms"])
+        self.assertNotIn("signatures", events[1]["result"]["functions"][0])
+
+    def test_empty_and_unavailable_are_distinct(self):
+        world = self.world("M2")
+        self.assertEqual(world.search_docs("unrelatedxyz")["hits"], [])
+        self.assertEqual(world.search_docs(page="not-covered")["code"], "unsupported_fixture")
+        self.assertEqual(
+            world.search_docs(page="https://other.invalid")["code"], "invalid_argument"
+        )
+        self.assertEqual(
+            world.search_docs(page="snowflake", cursor="-1")["code"], "invalid_argument"
+        )
+        self.assertEqual(world.search_logs()["code"], "unsupported_fixture")
+        self.assertEqual(world.search_logs(environment_id="other")["code"], "permission_denied")
+        self.assertEqual(world.inspect_scaling_group("unknown")["code"], "not_found")
+        self.assertEqual(self.world("D6").search_logs("unrelatedxyz"), {"logs": []})
+
     def test_leases_and_timeouts(self):
         world = self.world("A1")
         self.assertIn("error", world.start_sandbox(True, False))

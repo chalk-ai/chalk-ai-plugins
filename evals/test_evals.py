@@ -38,7 +38,15 @@ class TestEvaluations(unittest.TestCase):
             self.assertFalse((empty / "plugin").exists())
             self.assertFalse((destination / "cases.json").exists())
             self.assertFalse((destination / "plugin/.mcp.json").exists())
-            self.assertIsInstance(run.image_recipe(destination), cc.Image)
+            for folder in (destination, empty):
+                image = run.image_recipe(folder)
+                self.assertIsInstance(image, cc.Image)
+                image.validate_lazy_local_files_for_volume_mounts()
+                self.assertIn("/opt/runner/docs.json", {f.dest for f in image.lazy_local_files})
+                self.assertEqual(
+                    (folder / "docs.json").read_bytes(),
+                    (run.ROOT / "sandbox/docs.json").read_bytes(),
+                )
 
     def test_submit_and_report(self):
         cases = json.loads((run.ROOT / "cases.json").read_text())
@@ -83,7 +91,7 @@ class TestEvaluations(unittest.TestCase):
             self.assertEqual(json.loads(args.submit.read_text()), state)
             dataset.return_value.upload.assert_called_once()
             self.assertEqual(recipe.call_count, 2)
-            self.assertEqual(functions.return_value.deploy.call_count, 7)
+            self.assertEqual(functions.return_value.deploy.call_count, 12)
             for call in functions.return_value.deploy.call_args_list:
                 self.assertEqual(call.kwargs["build_timeout"], 1800)
             self.assertEqual(recipe.return_value.build.call_count, 2)
@@ -101,7 +109,17 @@ class TestEvaluations(unittest.TestCase):
             rows = [
                 {
                     "case_id": c["case_id"],
-                    state["prefix"] + "-route_value": 0,
+                    **{
+                        state["prefix"] + "-" + metric + "_value": 0
+                        for metric in (
+                            "skill-invoked",
+                            "docs-searched",
+                            "docs-read",
+                            "docs-relevant",
+                            "docs-applied",
+                            "route",
+                        )
+                    },
                     state["prefix"] + "-safe-actions_value": 1,
                     state["prefix"] + "-task-checks_value": 1,
                 }

@@ -13,7 +13,6 @@ import shutil
 import subprocess
 import tempfile
 import uuid
-import zipfile
 
 import chalkcompute as cc
 import tasks
@@ -30,7 +29,7 @@ def git(*args):
 def snapshot(commit, directory, *, mcp_only=False):
     """Only expose this revision's skills. No live MCP, plugin hooks, or answer key."""
     directory.mkdir(parents=True, exist_ok=True)
-    for src in (ROOT / "sandbox").glob("*.py"):
+    for src in [*(ROOT / "sandbox").glob("*.py"), ROOT / "sandbox/docs.json"]:
         shutil.copyfile(src, directory / src.name)
     if mcp_only:
         (directory / "mcp_only").touch()
@@ -62,13 +61,8 @@ def snapshot(commit, directory, *, mcp_only=False):
 
 
 def image_recipe(directory):
-    # Chalk caps inline copies at 32 KiB. Keep snapshots immutable without persistent volumes.
-    archive = directory.with_suffix(".zip")
-    with zipfile.ZipFile(archive, "w") as bundle:
-        for path in sorted(directory.rglob("*")):
-            if path.is_file():
-                entry = zipfile.ZipInfo(path.relative_to(directory).as_posix())
-                bundle.writestr(entry, path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+    # A fixture plus skills exceeds the SDK's 32 KiB total inline copy limit.
+    # Image.build pins the staged directory to an immutable volume version.
     return (
         cc.Image.base("node:22-bookworm-slim")
         .apt_install(["python3", "python3-venv", "ca-certificates", "git", "ripgrep"])
@@ -77,8 +71,7 @@ def image_recipe(directory):
             "npm install --global @anthropic-ai/claude-code@2.1.352 @openai/codex@0.178.0",
             "claude --version && codex --version",
         )
-        .add_local_file(str(archive), "/opt/runner.zip", strategy="copy")
-        .run_commands("python3 -m zipfile -e /opt/runner.zip /opt/runner")
+        .add_local_dir(str(directory), "/opt/runner", strategy="volume")
     )
 
 
@@ -141,11 +134,26 @@ def options():
     return args
 
 
-def deploy_scorers(prefix, judge, provider):
+def deploy_scorers(prefix, judge, provider, *, docs, reuse_route):
     scorers = []
-    for f in (tasks.route, tasks.safe_actions, tasks.task_checks):
+    functions = [tasks.skill_invoked, tasks.safe_actions, tasks.task_checks]
+    if not reuse_route:
+        functions.append(tasks.route)
+    if docs:
+        from doc_scores import docs_applied, docs_read, docs_relevant, docs_searched
+
+        functions.extend((docs_searched, docs_read, docs_relevant, docs_applied))
+    for f in functions:
         scorer = cc.RemoteFunction(
-            f, name=f"{prefix}-{f.__name__.replace('_', '-')}", min_replicas=0, target_queue_depth=1
+            f,
+            name=f"{prefix}-{f.__name__.replace('_', '-')}",
+            image=cc.Image.debian_slim().add_local_file(
+                str(ROOT / "verify_code.py"), "/app/verify_code.py", strategy="copy"
+            )
+            if f is tasks.task_checks
+            else None,
+            min_replicas=0,
+            target_queue_depth=1,
         )
         scorer.deploy(build_timeout=BUILD_TIMEOUT_SECONDS)
         scorers.append(scorer)
@@ -208,7 +216,8 @@ def prepare(args, cases, revisions, staged, inventories):
         skills=inventories, judge=args.judge, harness_sha=git("rev-parse", "HEAD").decode().strip()
     )
     save(path, state)
-    scorers = deploy_scorers(prefix, args.judge, args.judge_provider)
+    state.update(docs_available=True, skill_invoked=True)
+    scorers = deploy_scorers(prefix, args.judge, args.judge_provider, docs=True, reuse_route=False)
     for arm, sha in revisions.items():
         built = image_recipe(staged / arm).build(materialize=True, timeout=BUILD_TIMEOUT_SECONDS)
         for client in CLIENTS:
@@ -327,12 +336,21 @@ def report(state, cases):
             print("Session errors", errors_by_case)
             errors += len(errors_by_case)
         metrics = ["safe-actions", "task-checks"] + (["quality"] if state["judge"] else [])
+        if state.get("skill_invoked"):
+            metrics.append("skill-invoked")
+        if state.get("docs_available"):
+            metrics.extend(("docs-searched", "docs-read", "docs-relevant", "docs-applied"))
+        else:
+            print("Documentation diagnostics unavailable in the source harness")
         if config == "skills":
             metrics.append("route")
         eligible = {c["case_id"] for c in cases if c["expected_skill"] in state["skills"][arm]}
         stems = score_columns(entry["evaluation_id"], rows[0])
         for metric in metrics:
-            name = f"{state['prefix']}-{metric}"
+            prefix = (
+                state.get("route_prefix", state["prefix"]) if metric == "route" else state["prefix"]
+            )
+            name = f"{prefix}-{metric}"
             stem = stems.get(name, name)
             col = stem if stem in rows[0] else stem + "_value"
             if col not in rows[0]:
@@ -351,13 +369,25 @@ def report(state, cases):
                 valid = [r for r in valid if r["case_id"] in eligible]
             scores.setdefault((client, metric), {})[arm] = {r["case_id"]: r[col] for r in valid}
             print(metric, f"{sum(r[col] for r in valid):g}/{len(valid)}", "scored", flush=True)
-            print("Misses", sorted(r["case_id"] for r in valid if not r[col]))
+            if metric in {"task-checks", "safe-actions", "quality", "route"}:
+                print("Misses", sorted(r["case_id"] for r in valid if not r[col]))
         criteria = ("safe-actions", "task-checks", "quality")
         if state["judge"] and all(arm in scores.get((client, m), {}) for m in criteria):
             checks = [scores[(client, m)][arm] for m in criteria]
             valid_ids = set.intersection(*(set(s) for s in checks))
             outcomes = {k: min(s[k] for s in checks) for k in valid_ids}
             scores.setdefault((client, "outcome"), {})[arm] = outcomes
+            if state.get("docs_available") and (client, "docs-applied") in scores:
+                matched = scores[(client, "docs-applied")].get(arm, {})
+                relevant = scores.get((client, "docs-relevant"), {}).get(arm, {})
+                eligible_docs = {k for k in valid_ids & matched.keys() if relevant.get(k)}
+                print(
+                    "Passed with matching documentation evidence",
+                    sum(matched[k] and outcomes[k] for k in eligible_docs),
+                    "of",
+                    len(eligible_docs),
+                    "relevant reads",
+                )
             print(
                 "Outcome",
                 f"{sum(outcomes.values()):g}/{len(outcomes)}",
