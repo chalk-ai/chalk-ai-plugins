@@ -1,6 +1,6 @@
 # Chalk for Claude Code, ChatGPT and Codex
 
-Use the [Chalk plugin](plugins/chalk/README.md) to debug agents, evaluate them
+Use the [Chalk plugin](plugins/chalk/README.md) to debug AI traces, evaluate agents
 on a test set and serve open-weight models with vLLM. Its six skills also cover
 resolver acceleration, query plan cache analysis and Python function deployment.
 The plugin requests read and write access to Chalk over MCP. Claude Code can
@@ -33,7 +33,7 @@ covers optional language support, data handling and example prompts.
 
 Reconnect to approve `mcp:read` and `mcp:write` before using write tools.
 Update saved references to `benchmark-vllm-model` to use
-`serve-and-benchmark-vllm`. The same benchmark script ships under the new name.
+`serve-model`. The same benchmark script ships under the new name.
 
 ### Upgrading from individual plugins
 

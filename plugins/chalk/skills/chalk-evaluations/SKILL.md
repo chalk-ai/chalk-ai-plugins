@@ -97,7 +97,7 @@ def paired_means(baseline, candidate, case_key, scorer):
    same valid pairs. Never replace missing scores with zero. Break down the
    largest changes by slice and inspect minimal `<scorer>_metadata` if present.
 4. Name the affected cases, likely explanation and a test that could disprove
-   it. Follow a failing trace with `debug-chalk-agent`. If versions or inputs
+   it. Follow a failing trace with `debug-ai-traces`. If versions or inputs
    differ, describe the confounders before attributing a drop to the model.
 
 ## Define or execute only the requested step

@@ -9,9 +9,9 @@ A GitHub merge and a successful package build do not publish a listing.
 | --- | --- |
 | Name and publisher | Chalk by Chalk AI |
 | Category | Developer Tools |
-| Subtitle | Debug agents and serve models |
-| Connector description | Investigate agent traces and logs, inspect datasets and model serving infrastructure, and run code in approved Chalk sandboxes. Write actions can change resources and incur charges. |
-| Plugin bundle | Debug Chalk agents, evaluate them on test data, serve and benchmark vLLM models, optimize resolvers, diagnose plan cache misses and deploy Python functions. |
+| Subtitle | Debug AI traces & serve models |
+| Connector description | Investigate AI traces and logs, inspect datasets and model serving infrastructure, and run code in approved Chalk sandboxes. Write actions can change resources and incur charges. |
+| Plugin bundle | Debug AI traces, evaluate agents on test data, serve and benchmark models with vLLM, optimize resolvers, diagnose plan cache misses and deploy Python functions. |
 | Server | `https://api.chalk.ai/v1/mcp/sse` (Streamable HTTP) |
 | Authentication | Required, OAuth 2.0 with dynamic client registration and PKCE S256. Request `mcp:read` and `mcp:write`. |
 | Website and docs | [Chalk](https://chalk.ai) · [MCP guide](https://docs.chalk.ai/docs/mcp-server) · [Plugin setup](plugins/chalk/README.md) |

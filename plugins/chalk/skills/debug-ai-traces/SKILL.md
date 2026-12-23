@@ -1,15 +1,15 @@
 ---
-name: debug-chalk-agent
-description: Investigate a failed, slow or incorrect Chalk agent run using traces, logs and sandbox diagnostics. Use for tool access failures, retries, model timeouts and suspected feature or dataset changes. For scores across a test set, use chalk-evaluations.
+name: debug-ai-traces
+description: Debug Chalk AI traces for slow or failed model requests, denied tool calls and unexpected agent responses. Correlate spans with logs, sandbox diagnostics and data changes. For scores across a test set, use chalk-evaluations.
 ---
 
-# Debug a Chalk agent
+# Debug AI traces on Chalk
 
-Find the first failure that explains the symptom. Start with reads. A request
-to diagnose a run gives no permission to replay it, execute code, change tool
-access or restart infrastructure.
+Follow model requests and tool calls to the first span that explains the
+symptom. Start with read-only checks. Get approval before replaying a run,
+executing code, changing tool access or restarting infrastructure.
 
-## Locate the run
+## Locate the trace
 
 - Start with a trace, operation or sandbox ID. Otherwise get the service,
   narrow time window with timezone, and expected versus observed behavior.

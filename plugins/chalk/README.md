@@ -1,6 +1,6 @@
 # Chalk
 
-Debug an agent, evaluate it on a test set or serve an open-weight model.
+Debug AI traces, evaluate agents on a test set or serve an open-weight model.
 Connect to Chalk to inspect your environment and run approved actions.
 You can also ask about pasted code or redacted logs without connecting.
 
@@ -8,11 +8,11 @@ You can also ask about pasted code or redacted logs without connecting.
 
 | Area | Ask | What happens |
 | --- | --- | --- |
-| Agents | Why did my agent time out on this trace? | [Trace the failure](skills/debug-chalk-agent/SKILL.md) through logs, tool calls and sandbox diagnostics. |
+| Agents | Which model request or tool call timed out in this trace? | [Trace the failure](skills/debug-ai-traces/SKILL.md) through logs, tool calls and sandbox diagnostics. |
 | Agents | Write a Chalk evaluation for this test set. | [Prepare Python SDK code](skills/chalk-evaluations/SKILL.md) with the dataset revision, task and scorers. |
 | Agents | Which cases got worse between these two runs? | Compare matched cases and separate score changes from task and scorer errors. |
 | Agents | Prepare this Python function for deployment. | [Review the code and deployment steps](skills/deploy-chalk-function/SKILL.md) before uploading anything. |
-| Models | How can I serve this model on Chalk? | [Plan an authenticated vLLM endpoint](skills/serve-and-benchmark-vllm/SKILL.md) and check available GPUs and cost. |
+| Models | How can I serve this model on Chalk? | [Plan an authenticated vLLM endpoint](skills/serve-model/SKILL.md) and check available GPUs and cost. |
 | Models | Estimate my cost per million tokens. | Use supplied measurements or run an approved benchmark against an isolated endpoint. |
 | Data | Which dataset revision did we use? | Look up dataset metadata and check the evaluation definition with the SDK. |
 | Data | Why does this resolver fail static acceleration? | [Inspect the code and suggest a rewrite](skills/accelerate-python-resolvers/SKILL.md). |
@@ -77,7 +77,7 @@ your task in your project environment.
   depends on both the OAuth grant and your Chalk permissions. Connections
   with write access may modify resources or run billable workloads. Review
   the target and cost before approving such actions.
-- **Agent debugging** uses traces, logs and sandbox metadata. Redact
+- **AI trace debugging** uses spans, logs and sandbox metadata. Redact
   sensitive payloads before sharing examples. Diagnosis requires no replay.
 - **Evaluations** use the `chalkcompute` Python SDK. Reading results with
   `pyarrow` can load the full dataset into the execution environment. Use a

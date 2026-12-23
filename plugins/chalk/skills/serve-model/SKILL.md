@@ -1,9 +1,9 @@
 ---
-name: serve-and-benchmark-vllm
+name: serve-model
 description: Deploy an open-weight model on Chalk GPUs with an authenticated vLLM endpoint, troubleshoot readiness, benchmark throughput or estimate cost per token. Use for model serving, GPU sizing and hosted API comparisons.
 ---
 
-# Serve and benchmark vLLM on Chalk
+# Serve a model on Chalk with vLLM
 
 Choose the requested outcome first. For a plan or estimate, use supplied
 measurements and state assumptions. For a running service, use a scaling

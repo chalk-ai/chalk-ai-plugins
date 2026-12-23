@@ -1,7 +1,7 @@
 {
   "name": "chalk",
   "version": "1.2.0",
-  "description": "Debug Chalk agents, evaluate them on test data, serve and benchmark vLLM models, optimize resolvers, diagnose plan cache misses and deploy Python functions.",
+  "description": "Debug AI traces, evaluate agents on test data, serve and benchmark models with vLLM, optimize resolvers, diagnose plan cache misses and deploy Python functions.",
   "author": {
     "name": "Chalk AI",
     "email": "eng@chalk.ai",
@@ -13,6 +13,7 @@
   "keywords": [
     "chalk",
     "agents",
+    "ai traces",
     "evaluations",
     "python",
     "feature engineering",
@@ -22,14 +23,14 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Chalk",
-    "shortDescription": "Debug agents and serve models",
-    "longDescription": "Trace a failed agent call through Chalk logs and sandbox diagnostics. Define evaluations in Python, compare scores on matching test cases and investigate regressions. Serve an open-weight model on an authenticated vLLM endpoint and estimate its cost. Explore datasets and real-time features, optimize resolvers, diagnose plan cache misses and deploy Python functions.\n\nChalk requests read and write access over MCP. Your Chalk permissions still apply. Review the target, code and cost before approving changes or starting compute. Evaluations use the chalkcompute Python SDK in a configured terminal or an approved Chalk sandbox. Serving, benchmarking and local diagnostics require a compatible terminal and dependencies. Sandboxes, evaluation runs and GPU deployments can incur charges.",
+    "shortDescription": "Debug AI traces & serve models",
+    "longDescription": "Use Chalk AI traces, logs and sandbox diagnostics to find slow model requests and failed tool calls. Define evaluations in Python, compare scores on matching test cases and investigate regressions. Serve an open-weight model on an authenticated vLLM endpoint and estimate its cost. Explore datasets and real-time features, optimize resolvers, diagnose plan cache misses and deploy Python functions.\n\nChalk requests read and write access over MCP. Your Chalk permissions still apply. Review the target, code and cost before approving changes or starting compute. Evaluations use the chalkcompute Python SDK in a configured terminal or an approved Chalk sandbox. Serving, benchmarking and local diagnostics require a compatible terminal and dependencies. Sandboxes, evaluation runs and GPU deployments can incur charges.",
     "developerName": "Chalk AI",
     "category": "Developer Tools",
     "capabilities": [
-      "Trace agent failures and tool access errors",
+      "Debug model requests and tool calls in AI traces",
       "Define, run and compare Chalk evaluations in Python",
-      "Serve and benchmark vLLM models",
+      "Serve and benchmark models with vLLM",
       "Explore datasets and optimize Python resolvers",
       "Diagnose plan cache misses",
       "Deploy Python functions"
@@ -39,7 +40,7 @@
     "privacyPolicyURL": "https://chalk.ai/legal/privacy",
     "termsOfServiceURL": "https://chalk.ai/legal/terms-of-use",
     "defaultPrompt": [
-      "Why did my Chalk agent fail? Help me find the first failed tool call.",
+      "Which model request or tool call failed first in this Chalk AI trace?",
       "Compare my two Chalk evaluation runs. Which scores regressed on matching cases?",
       "Plan an authenticated vLLM endpoint on Chalk. Estimate GPU cost before starting anything."
     ],
@@ -103,7 +104,7 @@
         }
       },
       "publication": {
-        "release_notes": "Adds agent debugging and Python evaluation skills. The vLLM skill now covers authenticated model serving and benchmarking under serve-and-benchmark-vllm. Reconnect to grant MCP read and write access for actions such as running a sandbox."
+        "release_notes": "Adds debug-ai-traces and chalk-evaluations. The new serve-model skill replaces benchmark-vllm-model and covers authenticated vLLM serving and benchmarking. Reconnect to grant MCP read and write access for actions such as running a sandbox."
       }
     }
   }

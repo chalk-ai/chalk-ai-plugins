@@ -20,11 +20,11 @@ diff -u "$tmp/contents" - <<'FILES'
 ./skills/accelerate-python-resolvers/SKILL.md
 ./skills/accelerate-python-resolvers/scripts/accelerator-diagnostics.py
 ./skills/chalk-evaluations/SKILL.md
-./skills/debug-chalk-agent/SKILL.md
+./skills/debug-ai-traces/SKILL.md
 ./skills/debug-plan-cache-misses/SKILL.md
 ./skills/deploy-chalk-function/SKILL.md
-./skills/serve-and-benchmark-vllm/SKILL.md
-./skills/serve-and-benchmark-vllm/scripts/bench.py
+./skills/serve-model/SKILL.md
+./skills/serve-model/scripts/bench.py
 FILES
 
 export CODEX_HOME="$tmp/codex"
