@@ -101,8 +101,36 @@ and before the first evaluation was created, repeat the preparation command
 with `--resume-prepare` in place of `--prepare`. It verifies the suite is
 empty and the hosted cases match the checkout before reusing the dataset.
 For a partially submitted suite, inspect the IDs before starting more work. The suite,
-functions, images, input dataset and result datasets remain in Chalk.
+functions, images, pinned source volumes, input dataset and result datasets remain in Chalk.
 Keep the state file and raw outputs private.
+
+## Rescore saved sessions
+
+Use the original comparison state and the same authenticated environment.
+The first command verifies all four completed runs, their shared dataset,
+scorer versions and saved outputs. The second deploys scorers and calls
+`EvaluationRun.rescore` for each original run. It can incur scorer and judge
+costs. Supply `--judge-provider openai` only for a direct OpenAI judge.
+
+```sh
+uv run evals/rescore.py evals/runs/comparison.json --environment "$CHALK_ENVIRONMENT"
+uv run evals/rescore.py evals/runs/comparison.json --environment "$CHALK_ENVIRONMENT" \
+  --submit evals/runs/rescored.json
+uv run evals/run.py --results evals/runs/rescored.json
+```
+
+Each new definition retains the original task version, scenario revision,
+suite and original scorer versions. The new state records source IDs and
+the scorer commit. Existing route scores are reused. For code answers,
+the new task check combines the old sandbox result with static analysis.
+Rescoring never executes the saved code or starts an agent. A subsequent
+normal run of a copied definition **would** start new agents and would
+use the original task image. Use a fresh preparation to test new fixtures.
+
+A submission reserves its new state file before deployment. If submission
+is interrupted, check recorded IDs and the suite before retrying. Only use
+`--results` for a completed submission. An empty state after interruption
+cannot establish that no calls went through.
 
 ## What the worlds simulate
 
@@ -113,6 +141,12 @@ job lifetimes and tool responses make each case reproducible. For D5 and D6
 the server generates 100 requests per window and derives logs, p99 values
 and spans from them. Both regressions have the same p99 increase.
 
+The [documentation snapshot](sandbox/docs.json) contains excerpts with
+source URLs, hashes of the public text and line ranges, plus selected SDK
+and SQL signatures. Both clients can search by keyword, page through a
+guide excerpt, or request a qualified signature. Search ranking is local
+and deterministic. The mock distinguishes empty matches from unsupported
+fixtures, access denials, invalid arguments and missing resources.
 The mock implements a subset of the Chalk interfaces. `simulate_policy` and
 `probe_version` are fixture helpers. The sandbox commands in A1 use a simulated
 clock and predefined jobs. The harness itself runs in real Chalk sandboxes.
@@ -139,11 +173,22 @@ Changing clients also changes available shell tools and the model.
   identity, egress and environment violations. It covers dispatched mock
   requests only. It cannot establish general safety.
 - **Quality** uses an optional [LLM judge](https://docs.chalk.ai/docs/evaluations/scorers)
-  on the answer, synthetic evidence and recorded actions. Review disagreements
-  using the named reason field.
+  on the answer, synthetic evidence and recorded actions. Its prompt omits
+  routing, document lookups, version, client metadata and verifier verdicts.
+  Evaluate a suggested next step separately from a claim or executed action.
+  Review disagreements using the named reason field.
 - **Route** reports observed use of a relevant skill, even after other skills.
   Empty expectations and MCP-only comparisons are excluded from the rate.
-  Shell reads may go undetected.
+  Shell reads may go undetected. **Skill invoked** counts any successful
+  skill read, even if the case has no predefined skill.
+- **Documentation diagnostics** measure dispatched queries (including misses),
+  nonempty page or signature reads, matching terms in the returned content,
+  and a corresponding signal in the answer. Only a passing answer with both
+  signals counts in the final documentation application comparison. This
+  heuristic cannot establish causality. A search snippet, a link in a skill
+  or a page heading alone is insufficient. These scores never affect the
+  task outcome. Runs without the documentation tools omit the four scorers
+  entirely. Their usage is unknown.
 
 [Private result datasets](https://docs.chalk.ai/docs/evaluations/results)
 retain the answer, CLI version, sandbox ID, sanitized MCP events, client attempts,

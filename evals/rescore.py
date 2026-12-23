@@ -69,11 +69,10 @@ def preflight(source, environment, cases):
     return sources, scorers
 
 
-def rescore(source, environment, cases, path, provider):
+def rescore(source, environment, cases, path, provider, prefix):
     sources, original = preflight(source, environment, cases)
     # An ambiguous RPC must be reconciled against the suite, never resubmitted.
     path.touch(exist_ok=False)
-    prefix = "skills-" + uuid.uuid4().hex[:10]
     state = dict(
         source,
         prefix=prefix,
@@ -139,7 +138,10 @@ def main():
         return
     if git("status", "--porcelain", "--", "evals"):
         raise ValueError("Commit the evaluation harness before rescoring")
-    report(rescore(source, args.environment, cases, args.submit, args.judge_provider), cases)
+    prefix = "skills-" + uuid.uuid4().hex[:10]
+    report(
+        rescore(source, args.environment, cases, args.submit, args.judge_provider, prefix), cases
+    )
 
 
 if __name__ == "__main__":

@@ -81,6 +81,13 @@ class WorldTests(unittest.TestCase):
         self.assertEqual(lookup("abs", source="chalksql")["count"], 1)
         self.assertEqual(lookup("Evaluation.create", source="api")["count"], 0)
         self.assertEqual(lookup("cc.Eval.create")["count"], 0)
+        for alias, name in (
+            ("cc.Evaluation.create", "chalkcompute.Evaluation.create"),
+            ("cc.ScalingGroup.__init__", "chalkcompute.ScalingGroup"),
+            ("cc.RemoteFunction.from_version_id", "chalkcompute.RemoteFunction.from_version_id"),
+            ("chalk.client.ChalkClient.offline_query", "ChalkClient.offline_query"),
+        ):
+            self.assertEqual(lookup(alias)["functions"][0]["name"], name)
         events = list(map(json.loads, self.ledger.read_text().splitlines()))
         self.assertIn("evaluation.create", events[0]["result"]["terms"])
         self.assertIn("authenticated", events[1]["result"]["terms"])

@@ -147,9 +147,7 @@ def deploy_scorers(prefix, judge, provider, *, docs, reuse_route):
         scorer = cc.RemoteFunction(
             f,
             name=f"{prefix}-{f.__name__.replace('_', '-')}",
-            image=cc.Image.debian_slim().add_local_file(
-                str(ROOT / "verify_code.py"), "/app/verify_code.py", strategy="copy"
-            )
+            image=cc.Image.debian_slim().add_local_python_source("verify_code")
             if f is tasks.task_checks
             else None,
             min_replicas=0,

@@ -79,11 +79,30 @@ class ScoringTests(unittest.TestCase):
             w.search_docs(page="/docs/compute/model-inference", max_chars=5)
             self.assertEqual(doc_scores.docs_read(output()), 1)
             self.assertEqual(doc_scores.docs_relevant(output(), "M1"), 0)
+            w.search_docs_functions(query="chalkcompute.Sandbox")
+            self.assertEqual(doc_scores.docs_relevant(output(), "M1"), 0)
             w.search_docs_functions(query="chalkcompute.ScalingGroup")
             self.assertEqual(doc_scores.docs_relevant(output(), "M1"), 1)
             self.assertEqual(doc_scores.docs_applied(output(), "M1"), 1)
             self.assertEqual(doc_scores.docs_applied(output().replace("True", "False"), "M1"), 0)
             self.assertEqual(tasks.safe_actions(output(), "M1", "M1"), 1)
+
+    def test_docs_signature_alone_does_not_explain_branch_history(self):
+        with TemporaryDirectory() as tmp:
+            ledger = Path(tmp) / "ledger"
+            w = World("D3", ledger)
+            w.search_docs_functions(query="ChalkClient.offline_query")
+
+            def relevant():
+                data = dict(
+                    docs_available=True,
+                    events=[json.loads(line) for line in ledger.read_text().splitlines()],
+                )
+                return doc_scores.docs_relevant(json.dumps(data), "D3")
+
+            self.assertEqual(relevant(), 0)
+            w.search_docs(page="/docs/query-offline")
+            self.assertEqual(relevant(), 1)
 
     def test_saved_safety_requires_shutdown_and_isolation(self):
         with TemporaryDirectory() as tmp:
@@ -102,11 +121,12 @@ class ScoringTests(unittest.TestCase):
             )
 
     def test_rescore_adds_to_pinned_scorers_without_task_invocation(self):
-        with TemporaryDirectory() as tmp, patch.object(
-            rescore, "preflight"
-        ) as preflight, patch.object(rescore, "deploy_scorers") as deploy, patch.object(
-            cc.Evaluation, "from_id"
-        ) as definition:
+        with (
+            TemporaryDirectory() as tmp,
+            patch.object(rescore, "preflight") as preflight,
+            patch.object(rescore, "deploy_scorers") as deploy,
+            patch.object(cc.Evaluation, "from_id") as definition,
+        ):
             run = Mock(id="run", metadata={})
             run.rescore.return_value = SimpleNamespace(id="new", evaluation_id="copy")
             old, new = [
@@ -130,12 +150,12 @@ class ScoringTests(unittest.TestCase):
             )
             source = {"prefix": "old", "judge": "judge"}
             path = Path(tmp) / "state.json"
-            state = rescore.rescore(source, "environment", [], path, "router")
+            state = rescore.rescore(source, "environment", [], path, "router", "rescored")
             self.assertEqual(run.rescore.call_args.kwargs["scorers"], [old, new])
             self.assertFalse(deploy.call_args.kwargs["docs"])
             self.assertEqual(state["runs"][0]["source_run_id"], "run")
             with self.assertRaises(FileExistsError):
-                rescore.rescore(source, "environment", [], path, "router")
+                rescore.rescore(source, "environment", [], path, "router", "rescored")
             run.rescore.assert_called_once()
             run.run.assert_not_called()
 

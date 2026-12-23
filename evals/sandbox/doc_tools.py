@@ -124,7 +124,11 @@ def functions(query, source, limit):
     limit = min(limit, 20) if limit > 0 else 5
     # A qualified method name is an exact lookup. A miss should not return an
     # unrelated constructor just because its summary contains "create".
-    q = query.strip().lower()
+    q = query.strip().lower().removesuffix(".__init__")
+    if q.startswith("cc."):
+        q = "chalkcompute." + q[3:]
+    elif q.startswith("chalk.client."):
+        q = q.removeprefix("chalk.client.")
     hits = [f for f in pool if ("." + f["name"].lower()).endswith("." + q)][:limit]
     if not hits and "." not in q:
         entries = (
