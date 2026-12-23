@@ -23,7 +23,7 @@ The runner pins two Git commits and uploads one dataset revision to
 [Chalk Evals](https://docs.chalk.ai/docs/evaluations/quick-start). One suite
 contains four evaluations, one per client and revision. Each row starts a fresh
 [Chalk sandbox](https://docs.chalk.ai/docs/compute/sandbox) for a single prompt.
-The task terminates it on exit and requests a six-minute lifetime as a backstop.
+The task terminates it on exit and requests an eight-minute lifetime as a backstop.
 
 ## Preview locally
 
@@ -85,7 +85,7 @@ prepared definitions with `uv run evals/run.py --start evals/runs/comparison.jso
 Keep the adjacent `.started` file. It prevents a second launch after a timeout.
 
 The runner allows 30 minutes for each sandbox image build and each explicit
-task or scorer image deployment. The sandbox lifetime is eight minutes. The CLI timeout is 280 seconds.
+task or scorer image deployment. The CLI timeout is 280 seconds.
 Claude Code has a $2 per-session CLI budget. Code checks run in the same
 sandbox once the CLI exits.
 It saves the suite, dataset revision and run IDs as it submits work,

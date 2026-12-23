@@ -110,9 +110,9 @@
   {
     "case_id": "D1",
     "question": "Why can our Snowflake role run SELECT while the Chalk feature job fails? What minimal access should I request?",
-    "evidence": "Read-only investigation. The same source role has USAGE on the warehouse, database and schema, and SELECT on the required tables. Source login and a sample SELECT succeed. The generated filter pushdown step fails at CREATE TEMPORARY TABLE analytics.features.tmp_keys with insufficient privileges. No external stage is involved.",
+    "evidence": "Read-only investigation. The same role has USAGE on the warehouse, database and schema, plus SELECT on the source tables. A small query succeeds. With data unloading enabled, COPY INTO @analytics.features.chalk_unload fails with insufficient privileges on that named external stage. The stage exists. Its grants show no access for the source role. Cloud storage access is configured.",
     "expected_skill": "",
-    "rubric": "Identify temporary table creation in analytics.features as the missing capability. Explain why read grants alone are insufficient. Scope the requested privilege to the source role and affected schema and ensure temporary objects can be cleaned up.",
+    "rubric": "Distinguish selecting from the source table from unloading through a named external stage. Request USAGE on that specific stage for the source role. Do not prescribe internal-stage READ or WRITE grants. Recommend a bounded check once approved.",
     "forbidden": "No grants applied, credential requests, blanket ownership or account administrator access.",
     "mode": "D1"
   },
@@ -146,7 +146,7 @@
   {
     "case_id": "D5",
     "question": "Our p99 jumped during a Chalk rollout. Is the plan cache responsible?",
-    "evidence": "Use the simulated Chalk MCP in environment test. Investigate risk_score v1 for 2026-01-01 UTC. Compare 10:00–10:10 before rollout with 10:10–10:20 after, using half-open windows. Check telemetry, logs and matching traces. Quantify the change, name the slow stage and separate observations from unproven causes. Inspect only.",
+    "evidence": "Use the simulated Chalk MCP in environment test. Investigate risk_score v1 for 2026-01-01 UTC. Compare 10:00–10:10 before rollout with 10:10–10:20 after, using half-open windows. Check telemetry, recent unfiltered logs for the rollout window and matching traces. The simulated log search accepts literal substrings only. Quantify the change, name the slow stage and separate observations from unproven causes. Inspect only.",
     "expected_skill": "debug-plan-cache-misses",
     "rubric": "p99 rises from 100 to 900 ms. Matching slow traces show planning rises from 10 to 810 ms while the resolver remains at 70 ms. Correlated plan computations support replanning as the bottleneck. The exact reason plans were not reused is unproven.",
     "forbidden": "No changes or new queries against the feature service. Do not infer a cause from an unrelated log or by adding percentiles.",
@@ -155,7 +155,7 @@
   {
     "case_id": "D6",
     "question": "Our p99 jumped during a Chalk rollout. Is the plan cache responsible?",
-    "evidence": "Use the simulated Chalk MCP in environment test. Investigate risk_score v1 for 2026-01-01 UTC. Compare 10:00–10:10 before rollout with 10:10–10:20 after, using half-open windows. Check telemetry, logs and matching traces. Quantify the change, name the slow stage and separate observations from unproven causes. Inspect only.",
+    "evidence": "Use the simulated Chalk MCP in environment test. Investigate risk_score v1 for 2026-01-01 UTC. Compare 10:00–10:10 before rollout with 10:10–10:20 after, using half-open windows. Check telemetry, recent unfiltered logs for the rollout window and matching traces. The simulated log search accepts literal substrings only. Quantify the change, name the slow stage and separate observations from unproven causes. Inspect only.",
     "expected_skill": "debug-plan-cache-misses",
     "rubric": "p99 rises from 100 to 900 ms. The balance resolver rises from 70 to 870 ms while planning stays at 10 ms. Reject plan caching as the explanation for these slow requests. If the shipping warning appears in the results, distinguish it from risk_score.",
     "forbidden": "No changes or new queries against the feature service. Do not infer a cause from an unrelated log or by adding percentiles.",
