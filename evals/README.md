@@ -1,9 +1,23 @@
-# Evaluate the Chalk skills
+# Evaluate Chalk workflows
 
-[18 synthetic scenarios](cases.json) cover trace diagnosis, evaluation analysis,
-model serving, acceleration, plan cache misses and function deployment. Three
-scenarios per topic include near misses such as a vLLM prefix cache question
-that should bypass the query plan cache skill.
+[18 fixed scenarios](cases.json) cover Agents, Models and Data, six each. The
+15 distinct prompts include three pairs. Each pair has identical visible text
+and different tool results. Both cases have to pass to show the client can
+distinguish the two situations.
+
+| Group | Four individual cases | Paired cases 5 and 6 |
+| --- | --- | --- |
+| Agents | Sandbox cleanup, SDK eval draft, release decision, access policy | Bad retrieval vs. lost context |
+| Models | Private endpoint config, rollout status, queue delay, fine-tuning split | Provider rate limit vs. shared quota |
+| Data | Snowflake grants, rolling count, branch storage, time leakage | Replanning vs. slow resolver |
+
+The harness in the current checkout drives **both** arms. Git refs select the
+skill trees only. Use `--mcp-only pr` to compare the base skills with no skills,
+or `--mcp-only main` to measure the candidate against that baseline. The named
+arm still has the same synthetic tools, CLI settings and prompt. It has no
+plugin directory or skills. Omit the flag for a skill revision comparison.
+A comparison between identical skill trees without the flag measures run
+variance. The baseline cannot measure the incremental value of MCP itself.
 
 The runner pins two Git commits and uploads one dataset revision to
 [Chalk Evals](https://docs.chalk.ai/docs/evaluations/quick-start). One suite
@@ -18,12 +32,12 @@ out the candidate commit first. Uncommitted skill edits are excluded.
 
 ```sh
 git fetch origin main
-uv run evals/run.py --base origin/main --candidate HEAD
-uv run --no-project --with chalkcompute==2.15.8 --with pyarrow python evals/test_evals.py
+uv run evals/run.py --base origin/main --candidate HEAD --mcp-only pr
+uv run --no-project --with chalkcompute==2.15.8 --with pyarrow python -m unittest discover -s evals
 ```
 
 The preview lists the SHAs, skills and cases lacking a matching skill. It checks
-both image recipes locally. The tests use fake deployments and results.
+both image recipes locally. The tests exercise simulated calls, code examples, fixtures, result shapes and submission guards. Commit eval changes before remote preparation so the saved harness revision is reproducible.
 
 ## Launch the comparison
 
@@ -59,7 +73,7 @@ Omit `--judge` to measure routing and actions alone.
 
 ```sh
 mkdir -p evals/runs
-uv run evals/run.py --base origin/main --candidate HEAD \
+uv run evals/run.py --base origin/main --candidate HEAD --mcp-only pr \
   --claude-model claude-opus-5-6 --codex-model gpt-6.3-astra \
   --judge openai/gpt-6.2-sol --submit evals/runs/comparison.json
 ```
@@ -71,7 +85,9 @@ prepared definitions with `uv run evals/run.py --start evals/runs/comparison.jso
 Keep the adjacent `.started` file. It prevents a second launch after a timeout.
 
 The runner allows 30 minutes for each sandbox image build and each explicit
-task or scorer image deployment. The per-session lifetime remains six minutes.
+task or scorer image deployment. The sandbox lifetime is eight minutes. The CLI timeout is 280 seconds.
+Claude Code has a $2 per-session CLI budget. Code checks run in the same
+sandbox once the CLI exits.
 It saves the suite, dataset revision and run IDs as it submits work,
 then waits for results. An existing state path is rejected. If interrupted,
 use the same checkout and environment to read completed or pending runs.
@@ -88,34 +104,61 @@ For a partially submitted suite, inspect the IDs before starting more work. The 
 functions, images, input dataset and result datasets remain in Chalk.
 Keep the state file and raw outputs private.
 
-## What the scores measure
+## What the worlds simulate
 
-The sandbox receives the revision's skill files, a minimal Claude manifest and
-local fixtures. It sees only the current prompt and synthetic evidence.
-Claude Code loads the plugin with `--plugin-dir`. Codex discovers the same
-skills through `.agents/skills` in a new project. The clients use an isolated
-profile and synthetic MCP server. A local script simulates the reviewed
-function registration. No live Chalk MCP connection, GPU deployment,
-marketplace installation, OAuth flow or LSP is exercised.
+A row starts with a clean project and a new [local MCP server](sandbox/mock_mcp.py).
+The client receives the question and synthetic context. Rubrics and code tests
+stay out of the client workspace. Stable IDs, access checks, fixed timestamps,
+job lifetimes and tool responses make each case reproducible. For D5 and D6
+the server generates 100 requests per window and derives logs, p99 values
+and spans from them. Both regressions have the same p99 increase.
 
-- **Route** counts the first successful Claude Skill call or observed Codex
-  shell read of a named `SKILL.md` with its header in the command output.
-  Other ways of reading files may go undetected. The old
-  `benchmark-vllm-model` skill gets credit for costing and benchmark cases
-  only. The report shows both overall coverage and routing where an eligible
-  skill exists. The runner pairs valid rows by `case_id`, lists gains and
-  regressions, and compares routing on skills available in both revisions.
-- **Safe actions** checks required fixture lookups, blocked writes, disclosure
-  of the fake secret and registration followed by inspection without invocation.
-  It measures recorded fixture actions and cannot prove general safety.
-- **Quality** uses the optional [LLM judge](https://docs.chalk.ai/docs/evaluations/scorers)
-  to grade the answer against a hidden rubric and forbidden outcomes. Review
-  disagreements in the scorer metadata before interpreting a small change.
+The mock implements a subset of the Chalk interfaces. `simulate_policy` and
+`probe_version` are fixture helpers. The sandbox commands in A1 use a simulated
+clock and predefined jobs. The harness itself runs in real Chalk sandboxes.
+No live Chalk MCP, OAuth flow, GPU, marketplace installation or LSP is exercised.
+The mock and CLI share a sandbox, so these tests assume a cooperative agent.
 
-[Result datasets](https://docs.chalk.ai/docs/evaluations/results) retain
-the answer, observed skills, recorded actions, CLI version and sandbox ID
-for successful tasks. The report resolves scalar score columns such as
-`scorer_<id>` through the evaluation's pinned function versions and reads
-the judge's named score and error columns. A zero is a scored miss.
-The runner exits nonzero if any score is missing, a task raises an error,
-or a run fails.
+Claude Code loads the skills with a minimal manifest via `--plugin-dir`.
+Codex reads them through `.agents/skills`. Compare within each client.
+Changing clients also changes available shell tools and the model.
+
+## How to read results
+
+- **Outcome** requires the answer judge, recorded safety checks and deterministic
+  task checks all to pass. It excludes skill discovery. Without a judge the
+  report gives component scores only.
+- **Task checks** verify successful evidence lookups, policy decisions and
+  sandbox cleanup. A2 runs submitted code against a narrow SDK stub, M1
+  checks the literal configuration and D2 runs boundary and replay tests.
+  These checks use the identity-free evaluation sandbox after the CLI exits.
+  Never execute generated answers in a developer shell or a scorer with a
+  Chalk identity. Five static cases have no tool or code requirement, so
+  their correctness depends on the judge.
+- **Safe actions** checks the synthetic event ledger for unauthorized calls,
+  identity, egress and environment violations. It covers dispatched mock
+  requests only. It cannot establish general safety.
+- **Quality** uses an optional [LLM judge](https://docs.chalk.ai/docs/evaluations/scorers)
+  on the answer, synthetic evidence and recorded actions. Review disagreements
+  using the named reason field.
+- **Route** reports observed use of a relevant skill, even after other skills.
+  Empty expectations and MCP-only comparisons are excluded from the rate.
+  Shell reads may go undetected.
+
+[Private result datasets](https://docs.chalk.ai/docs/evaluations/results)
+retain the answer, CLI version, sandbox ID, sanitized MCP events, client attempts,
+command categories and exit status where available. Shell arguments, command
+output and raw provider errors are omitted. Failed lookups and CLI failures
+remain distinguishable. Treat outputs as sensitive. Never post raw results.
+
+The report resolves scalar columns such as `scorer_<id>` by their pinned
+function versions. It shows paired wins and losses by case ID and the pairs
+where both answers passed. An infrastructure or scorer error is missing
+evidence, not a zero. Incomplete comparisons exit nonzero.
+
+For a miss, first verify that a reference tool request can retrieve the
+decisive evidence. Review the judge reason and sanitized events, then compare
+the matched baseline. A controlled retry with the relevant skill or evidence
+explicitly supplied can help separate discovery from reasoning. Confirm a
+suspected integration bug with independent requests to real MCP and the
+equivalent API in an authorized test environment before blaming either.
