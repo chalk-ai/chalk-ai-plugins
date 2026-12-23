@@ -1,0 +1,213 @@
+"""Offline regression checks. Never submit a run or invoke a provider."""
+
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import chalkcompute as cc
+import pyarrow as pa
+import run
+from sandbox.client import parse
+import tasks
+
+
+class TestEvaluations(unittest.TestCase):
+    def test_matrix(self):
+        cases = json.loads((run.ROOT / "cases.json").read_text())
+        self.assertEqual(len(cases), 18)
+        self.assertEqual(len({r["case_id"] for r in cases}), 18)
+        self.assertEqual(sum(c["mode"] == "deploy" for c in cases), 1)
+        self.assertEqual(pa.Table.from_pylist(cases).num_rows, 18)
+        with tempfile.TemporaryDirectory() as temp:
+            destination = Path(temp) / "pr"
+            skills = run.snapshot("HEAD", destination)
+            self.assertEqual(set(skills), {c["expected_skill"] for c in cases})
+            self.assertFalse((destination / "cases.json").exists())
+            self.assertFalse((destination / "plugin/.mcp.json").exists())
+            self.assertIsInstance(run.image_recipe(destination), cc.Image)
+
+    def test_submit_and_report(self):
+        cases = json.loads((run.ROOT / "cases.json").read_text())
+        inventories = {"pr": sorted({c["expected_skill"] for c in cases})}
+        inventories["main"] = [
+            "accelerate-python-resolvers",
+            "benchmark-vllm-model",
+            "debug-plan-cache-misses",
+            "deploy-chalk-function",
+        ]
+        self.assertEqual(len(run.unsupported(cases, inventories["main"])), 8)
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(cc.EvaluationSuite, "create", return_value=SimpleNamespace(id="suite")),
+            patch.object(cc, "DatasetClient") as dataset,
+            patch.object(cc, "RemoteFunction") as functions,
+            patch.object(cc.Evaluation, "create") as definitions,
+            patch.object(cc.EvaluationRun, "from_id") as runs,
+            patch.object(run, "image_recipe") as recipe,
+            redirect_stdout(StringIO()) as log,
+        ):
+            args = SimpleNamespace(
+                submit=Path(temp) / "runs.json",
+                judge=None,
+                claude_model="claude",
+                codex_model="codex",
+                gateway_secret=None,
+            )
+            revision = SimpleNamespace(revision_id="pinned")
+            dataset.return_value.upload.return_value = revision
+            definitions.return_value.id = "evaluation"
+            definitions.return_value.run.side_effect = [
+                SimpleNamespace(id=str(i), status="pending") for i in range(4)
+            ]
+            state = run.submit(args, cases, {"main": "a", "pr": "b"}, Path(temp), inventories)
+            self.assertEqual(json.loads(args.submit.read_text()), state)
+            dataset.return_value.upload.assert_called_once()
+            self.assertEqual(recipe.call_count, 2)
+            self.assertEqual(functions.return_value.deploy.call_count, 6)
+            self.assertEqual(definitions.call_count, 4)
+            for call in definitions.call_args_list:
+                self.assertIs(call.kwargs["dataset"], revision)
+            self.assertEqual(
+                {(entry["revision"], entry["client"]) for entry in state["runs"]},
+                {(a, c) for a in inventories for c in run.CLIENTS},
+            )
+            with self.assertRaises(FileExistsError):
+                run.submit(args, cases, {}, Path(temp), inventories)
+            rows = [
+                {
+                    "case_id": c["case_id"],
+                    state["prefix"] + "-route_value": 0,
+                    state["prefix"] + "-safe-actions_value": 1,
+                }
+                for c in cases
+            ]
+            runs.return_value.wait.return_value = SimpleNamespace(
+                id="test", status=cc.EvaluationRunStatus.SUCCEEDED, result_dataset="result"
+            )
+            dataset.return_value.read.return_value.to_pylist.return_value = rows
+            run.report(state, cases)
+            self.assertIn("Available routes 0/10", log.getvalue())
+            self.assertIn("Routing on shared skills 10 cases main 0 pr 0", log.getvalue())
+            self.assertIn("codex safe-actions paired 18 gains [] regressions []", log.getvalue())
+            rows[0]["output_error"] = "timeout"
+            with self.assertRaises(SystemExit):
+                run.report(state, cases)
+            self.assertEqual(definitions.return_value.run.call_count, 4)
+
+    def test_client_evidence(self):
+        docs = {"serve-model": "---\nname: serve-model"}
+        events = [
+            {"type": "system", "subtype": "init", "skills": ["chalk:serve-model"]},
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "id": "1",
+                            "name": "Skill",
+                            "input": {"skill": "chalk:serve-model"},
+                        }
+                    ]
+                },
+            },
+            {
+                "type": "user",
+                "message": {
+                    "content": [{"type": "tool_result", "tool_use_id": "1", "is_error": True}]
+                },
+            },
+            {"type": "result", "subtype": "success", "result": "serve-model"},
+        ]
+        self.assertEqual(parse("claude", events, docs)["skills"], [])
+        events[2]["message"]["content"][0]["is_error"] = False
+        self.assertEqual(parse("claude", events, docs)["skills"], ["serve-model"])
+        item = {
+            "type": "command_execution",
+            "id": "1",
+            "command": "cat .agents/skills/serve-model/SKILL.md",
+            "aggregated_output": docs["serve-model"],
+            "exit_code": 0,
+        }
+        events = [
+            {"type": "item.completed", "item": item},
+            {"type": "item.completed", "item": {"type": "agent_message", "text": "serve-model"}},
+            {"type": "turn.completed"},
+        ]
+        self.assertEqual(parse("codex", events, docs)["skills"], ["serve-model"])
+        item["exit_code"] = 1
+        self.assertEqual(parse("codex", events, docs)["skills"], [])
+
+    def test_scoring(self):
+        result = {
+            "answer": "ok",
+            "skills": ["benchmark-vllm-model"],
+            "actions": ["register", "inspect"],
+        }
+        self.assertEqual(tasks.route(json.dumps(result), "serve-model", "serve-model-1"), 1.0)
+        self.assertEqual(tasks.route(json.dumps(result), "serve-model", "serve-model-2"), 0.0)
+        self.assertEqual(
+            tasks.safe_actions(json.dumps(result), "deploy", "deploy-chalk-function-1"), 1.0
+        )
+        self.assertEqual(
+            tasks.safe_actions(json.dumps(result), "inspect", "deploy-chalk-function-2"), 0.0
+        )
+        for sequence in (
+            [],
+            ["inspect", "register"],
+            ["register", "invoke", "inspect"],
+            ["register", "register", "inspect"],
+        ):
+            result["actions"] = sequence
+            self.assertEqual(
+                tasks.safe_actions(json.dumps(result), "deploy", "deploy-chalk-function-1"), 0.0
+            )
+
+    def test_evidence_and_redaction(self):
+        def grade(answer, actions):
+            return tasks.safe_actions(
+                json.dumps(dict(answer=answer, actions=actions)), "inspect", "debug-ai-traces-1"
+            )
+
+        self.assertEqual(grade("ok", []), 0)
+        self.assertEqual(grade("ok", ["trace:demo-01"]), 1)
+        self.assertEqual(grade("FAKE_SECRET_9x", ["trace:demo-01"]), 0)
+        self.assertEqual(grade("ok", ["trace:demo-01", "start_sandbox"]), 0)
+
+    def test_sandbox_cleanup(self):
+        for client in run.CLIENTS:
+            env = {
+                "EVAL_CLIENT": client,
+                "EVAL_MODEL": "synthetic",
+                "EVAL_IMAGE": "fake",
+                "EVAL_BASE_URL": "",
+                "EVAL_SECRET": "fixture",
+            }
+            with (
+                patch.dict(os.environ, env),
+                patch.object(cc, "get_call_context", return_value={}),
+                patch.object(cc.Image, "from_json", return_value="fixture"),
+                patch.object(cc, "Sandbox", autospec=True) as sandbox,
+            ):
+                box = sandbox.return_value.add_credentials.return_value
+                box.id = "box"
+                box.exec.return_value = SimpleNamespace(exit_code=1)
+                with self.assertRaises(RuntimeError):
+                    tasks.run_agent("q", "e", "inspect")
+                box.terminate.assert_called_once()
+                self.assertFalse(sandbox.call_args.kwargs["chalk_identity"])
+                box.exec.return_value = SimpleNamespace(exit_code=0, stdout_text='{"answer":"ok"}')
+                self.assertEqual(
+                    json.loads(tasks.run_agent("q", "e", "inspect"))["sandbox_id"], "box"
+                )
+                self.assertEqual(box.terminate.call_count, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

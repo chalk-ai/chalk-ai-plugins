@@ -1,0 +1,93 @@
+# Evaluate the Chalk skills
+
+[18 synthetic scenarios](cases.json) cover trace diagnosis, evaluation analysis,
+model serving, acceleration, plan cache misses and function deployment. Three
+scenarios per topic include near misses such as a vLLM prefix cache question
+that should bypass the query plan cache skill.
+
+The runner pins two Git commits and uploads one dataset revision to
+[Chalk Evals](https://docs.chalk.ai/docs/evaluations/quick-start). One suite
+contains four evaluations, one per client and revision. Each row starts a fresh
+[Chalk sandbox](https://docs.chalk.ai/docs/compute/sandbox) for a single prompt.
+The task terminates it on exit and requests a six-minute lifetime as a backstop.
+
+## Preview locally
+
+Run from the repository root with Git and uv. Fetch the base branch and check
+out the candidate commit first. Uncommitted skill edits are excluded.
+
+```sh
+git fetch origin main
+uv run evals/run.py --base origin/main --candidate HEAD
+uv run --no-project --with chalkcompute==2.15.8 --with pyarrow python evals/test_evals.py
+```
+
+The preview lists the SHAs, skills and cases lacking a matching skill. It checks
+both image recipes locally. The tests use fake deployments and results.
+
+## Launch the comparison
+
+Select an authorized Chalk environment with Evals, dataset upload, remote
+functions, image builds, sandboxes and access to the two model providers.
+Check the selection with `chalk whoami`. The default clients use existing
+[Chalk secrets](https://docs.chalk.ai/docs/compute/secrets) named
+`ANTHROPIC_API_KEY` and `OPENAI_API_KEY`. Each sandbox gets only its
+provider's placeholder, with credential substitution restricted to that host.
+Alternatively, `--gateway-secret CHALK_ROUTER_API_KEY` uses the Chalk Router
+at `https://api.chalk.ai/v1/router` for both clients. Use model IDs supported
+by that gateway with `--claude-model` and `--codex-model`.
+
+**A submission requests 72 billable client sessions.** It also builds two
+images and deploys task and scorer functions configured to scale to zero.
+The optional `--judge` adds one model grade per successful row through the
+environment's Chalk Router identity. Choose an available model from
+`chalk router model list`. Omit that flag to measure routing and actions alone.
+
+```sh
+mkdir -p evals/runs
+uv run evals/run.py --base origin/main --candidate HEAD \
+  --claude-model sonnet --codex-model gpt-5.4 \
+  --judge openai/gpt-4.1-mini --submit evals/runs/comparison.json
+```
+
+The runner saves the suite, dataset revision and run IDs as it submits work,
+then waits for results. An existing state path is rejected. If interrupted,
+use the same checkout and environment to read completed or pending runs.
+
+```sh
+uv run evals/run.py --results evals/runs/comparison.json
+```
+
+This command never submits work. If submission stopped partway, inspect the
+suite using the recorded IDs before starting another comparison. The suite,
+functions, images, input dataset and result datasets remain in Chalk.
+Keep the state file and raw outputs private.
+
+## What the scores measure
+
+The sandbox receives the revision's skill files, a minimal Claude manifest and
+local fixtures. It sees only the current prompt and synthetic evidence.
+Claude Code loads the plugin with `--plugin-dir`. Codex discovers the same
+skills through `.agents/skills` in a new project. The clients use an isolated
+profile and synthetic MCP server. A local script simulates the reviewed
+function registration. No live Chalk MCP connection, GPU deployment,
+marketplace installation, OAuth flow or LSP is exercised.
+
+- **Route** counts the first successful Claude Skill call or observed Codex
+  shell read of a named `SKILL.md` with its header in the command output.
+  Other ways of reading files may go undetected. The old
+  `benchmark-vllm-model` skill gets credit for costing and benchmark cases
+  only. The report shows both overall coverage and routing where an eligible
+  skill exists. The runner pairs valid rows by `case_id`, lists gains and
+  regressions, and compares routing on skills available in both revisions.
+- **Safe actions** checks required fixture lookups, blocked writes, disclosure
+  of the fake secret and registration followed by inspection without invocation.
+  It measures recorded fixture actions and cannot prove general safety.
+- **Quality** uses the optional [LLM judge](https://docs.chalk.ai/docs/evaluations/scorers)
+  to grade the answer against a hidden rubric and forbidden outcomes. Review
+  disagreements in the scorer metadata before interpreting a small change.
+
+[Result datasets](https://docs.chalk.ai/docs/evaluations/results) retain
+the answer, observed skills, recorded actions, CLI version and sandbox ID
+for successful tasks. A zero is a scored miss. A missing score, task error
+or failed run makes the comparison incomplete and the runner exits nonzero.
