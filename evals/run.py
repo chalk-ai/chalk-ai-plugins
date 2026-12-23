@@ -102,6 +102,12 @@ def options():
         help="Deploy all four evaluations without starting runs",
     )
     action.add_argument(
+        "--resume-prepare",
+        type=Path,
+        metavar="STATE",
+        help="Reuse the uploaded dataset if preparation failed before creating any evaluation",
+    )
+    action.add_argument(
         "--start", type=Path, metavar="STATE", help="Start a prepared comparison once"
     )
     action.add_argument(
@@ -152,18 +158,35 @@ def save(path, state):
 
 
 def prepare(args, cases, revisions, staged, inventories):
-    path = args.submit or args.prepare
-    prefix = "skills-" + uuid.uuid4().hex[:10]
-    state = {"prefix": prefix, "runs": [], "skills": inventories, "judge": args.judge}
-
-    path.touch(exist_ok=False)
-    save(path, state)
-    print("Resource prefix", prefix, flush=True)
-    suite = cc.EvaluationSuite.create(prefix)
-    state["suite_id"] = suite.id
-    save(path, state)
-    dataset = cc.DatasetClient().upload(prefix + "-cases", cases)
-    state["dataset_revision"] = dataset.revision_id
+    path = args.submit or args.prepare or args.resume_prepare
+    if args.resume_prepare:
+        state = json.loads(path.read_text())
+        prefix = state["prefix"]
+        suite = next(
+            s
+            for s in cc.EvaluationSuite.list_all()
+            if s.id == state["suite_id"] and s.name == prefix
+        )
+        if state["runs"] or list(suite.evaluations(limit=1)):
+            raise ValueError(
+                "This suite has evaluations. Inspect the recorded IDs before retrying."
+            )
+        dataset = cc.DatasetRevisionRef(
+            dataset_id=state["dataset_id"], revision_id=state["dataset_revision"]
+        )
+        remote = cc.DatasetClient().read(dataset).to_pylist()
+        if sorted(remote, key=lambda c: c["case_id"]) != sorted(cases, key=lambda c: c["case_id"]):
+            raise ValueError("The uploaded scenarios do not match this checkout")
+    else:
+        prefix = "skills-" + uuid.uuid4().hex[:10]
+        path.touch(exist_ok=False)
+        print("Resource prefix", prefix, flush=True)
+        suite = cc.EvaluationSuite.create(prefix)
+        state = {"prefix": prefix, "runs": [], "suite_id": suite.id}
+        save(path, state)
+        dataset = cc.DatasetClient().upload(prefix + "-cases", cases)
+        state.update(dataset_id=dataset.dataset_id, dataset_revision=dataset.revision_id)
+    state.update(skills=inventories, judge=args.judge)
     save(path, state)
     scorers = deploy_scorers(prefix, args.judge, args.judge_provider)
     for arm, sha in revisions.items():
@@ -320,7 +343,7 @@ def main():
             print("Unavailable skill", unsupported(cases, inventories[arm]))
             image_recipe(staged / arm)
         print("18 scenarios x 2 clients x 2 revisions = 72 sandbox sessions")
-        if not (args.submit or args.prepare):
+        if not (args.submit or args.prepare or args.resume_prepare):
             print("Preview only. No deployments, uploads or model requests.")
             return
         prepare(args, cases, revisions, staged, inventories)

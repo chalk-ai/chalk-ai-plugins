@@ -146,6 +146,8 @@ def invoke(client, model, question, evidence, deployment, base_url):
                 "command=" + json.dumps(mcp["command"]),
                 "args=" + json.dumps(mcp["args"]),
                 "required=true",
+                # Only this synthetic stdio server runs in the temporary Codex home.
+                'default_tools_approval_mode="approve"',
                 "[mcp_servers.chalk.env]",
                 *[k + "=" + json.dumps(v) for k, v in fixture.items()],
             ]

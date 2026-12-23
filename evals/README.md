@@ -66,8 +66,11 @@ use the same checkout and environment to read completed or pending runs.
 uv run evals/run.py --results evals/runs/comparison.json
 ```
 
-This command never submits work. If submission stopped partway, inspect the
-suite using the recorded IDs before starting another comparison. The suite,
+This command never submits work. If preparation failed after dataset upload
+and before the first evaluation was created, repeat the preparation command
+with `--resume-prepare` in place of `--prepare`. It verifies the suite is
+empty and the hosted cases match the checkout before reusing the dataset.
+For a partially submitted suite, inspect the IDs before starting more work. The suite,
 functions, images, input dataset and result datasets remain in Chalk.
 Keep the state file and raw outputs private.
 

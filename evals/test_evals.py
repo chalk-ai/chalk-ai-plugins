@@ -5,6 +5,7 @@ from io import StringIO
 import json
 import os
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +14,7 @@ from unittest.mock import patch
 import chalkcompute as cc
 import pyarrow as pa
 import run
+from sandbox import client
 from sandbox.client import parse
 import tasks
 
@@ -57,11 +59,12 @@ class TestEvaluations(unittest.TestCase):
                 submit=Path(temp) / "runs.json",
                 judge=None,
                 judge_provider="router",
+                resume_prepare=None,
                 claude_model="claude",
                 codex_model="codex",
                 gateway_secret=None,
             )
-            revision = SimpleNamespace(revision_id="pinned")
+            revision = SimpleNamespace(dataset_id="cases", revision_id="pinned")
             dataset.return_value.upload.return_value = revision
             definitions.return_value.id = "evaluation"
             definitions.return_value.run.side_effect = [
@@ -106,6 +109,69 @@ class TestEvaluations(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 run.report(state, cases)
             self.assertEqual(definitions.return_value.run.call_count, 4)
+
+    def test_resume_only_empty_suite(self):
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(cc.EvaluationSuite, "list_all") as suites,
+            patch.object(cc, "DatasetClient") as datasets,
+            patch.object(run, "deploy_scorers") as scorers,
+        ):
+            path = Path(temp) / "state.json"
+            args = SimpleNamespace(
+                submit=None, prepare=None, resume_prepare=path, judge=None, judge_provider="router"
+            )
+            run.save(
+                path,
+                dict(
+                    prefix="test",
+                    suite_id="suite",
+                    dataset_id="ds",
+                    dataset_revision="rev",
+                    runs=[],
+                ),
+            )
+            cases = [dict(case_id="one")]
+            suites.return_value = [
+                SimpleNamespace(id="suite", name="test", evaluations=lambda limit: [])
+            ]
+            datasets.return_value.read.return_value.to_pylist.return_value = cases
+            run.prepare(args, cases, {}, Path(temp), {})
+            datasets.return_value.upload.assert_not_called()
+            with self.assertRaises(ValueError):
+                run.prepare(args, [dict(case_id="different")], {}, Path(temp), {})
+            suites.return_value[0].evaluations = lambda limit: ["definition"]
+            with self.assertRaises(ValueError):
+                run.prepare(args, cases, {}, Path(temp), {})
+            scorers.assert_called_once()
+
+    def test_codex_uses_only_the_mock_server(self):
+        def simulate(command, **kwargs):
+            if command[0] == "git":
+                return
+            home = Path(kwargs["env"]["CODEX_HOME"])
+            config = tomllib.loads((home / "config.toml").read_text())
+            self.assertEqual(set(config["mcp_servers"]), {"chalk"})
+            mock = config["mcp_servers"]["chalk"]
+            self.assertEqual(mock["default_tools_approval_mode"], "approve")
+            self.assertEqual(mock["args"], [str(client.ROOT / "mock_mcp.py")])
+            self.assertNotIn("OPENAI_API_KEY", mock["env"])
+            self.assertIn("read-only", command)
+            stdout = '{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}\n{"type":"turn.completed"}'
+            return SimpleNamespace(returncode=0, stdout=stdout)
+
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(client, "ROOT", Path(temp)),
+            patch.dict(os.environ, OPENAI_API_KEY="fake"),
+            patch.object(client.subprocess, "check_output", return_value="mock"),
+            patch.object(client.subprocess, "run", side_effect=simulate) as calls,
+        ):
+            skill = Path(temp) / "plugin/skills/test/SKILL.md"
+            skill.parent.mkdir(parents=True)
+            skill.write_text("# test")
+            client.invoke("codex", "test", "question", "evidence", False, "")
+            self.assertEqual(calls.call_count, 2)
 
     def test_client_evidence(self):
         docs = {"serve-model": "---\nname: serve-model"}
@@ -188,9 +254,9 @@ class TestEvaluations(unittest.TestCase):
         self.assertEqual(grade("ok", ["trace:demo-01", "start_sandbox"]), 0)
 
     def test_sandbox_cleanup(self):
-        for client in run.CLIENTS:
+        for client_name in run.CLIENTS:
             env = {
-                "EVAL_CLIENT": client,
+                "EVAL_CLIENT": client_name,
                 "EVAL_MODEL": "synthetic",
                 "EVAL_IMAGE": "fake",
                 "EVAL_BASE_URL": "",
