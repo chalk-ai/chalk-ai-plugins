@@ -366,7 +366,16 @@ def report(state, cases):
             if metric == "route":
                 valid = [r for r in valid if r["case_id"] in eligible]
             scores.setdefault((client, metric), {})[arm] = {r["case_id"]: r[col] for r in valid}
-            print(metric, f"{sum(r[col] for r in valid):g}/{len(valid)}", "scored", flush=True)
+            if metric == "skill-invoked" and config == "mcp-only":
+                unexpected = sorted(r["case_id"] for r in valid if r[col])
+                if unexpected:
+                    print("Unexpected skill reads in MCP-only arm", unexpected)
+                    errors += len(unexpected)
+                else:
+                    print("Skill invocation unavailable by design")
+                continue
+            label = "docs-answer-match" if metric == "docs-applied" else metric
+            print(label, f"{sum(r[col] for r in valid):g}/{len(valid)}", "scored", flush=True)
             if metric in {"task-checks", "safe-actions", "quality", "route"}:
                 print("Misses", sorted(r["case_id"] for r in valid if not r[col]))
         criteria = ("safe-actions", "task-checks", "quality")
@@ -394,6 +403,9 @@ def report(state, cases):
                 [g for g in "AMD" if outcomes.get(g + "5") and outcomes.get(g + "6")],
             )
     for (client, metric), arms in scores.items():
+        # A change in lookup or invocation frequency alone has no success direction.
+        if metric in {"route", "skill-invoked"} or metric.startswith("docs-"):
+            continue
         if set(arms) != {"main", "pr"}:
             continue
         base, candidate = arms["main"], arms["pr"]

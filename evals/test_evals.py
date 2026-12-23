@@ -132,6 +132,13 @@ class TestEvaluations(unittest.TestCase):
             run.report(state, cases)
             self.assertIn("route 0/11", log.getvalue())
             self.assertIn("Configuration mcp-only", log.getvalue())
+            self.assertNotIn("skill-invoked paired", log.getvalue())
+            self.assertNotIn("docs-read paired", log.getvalue())
+            self.assertIn("Skill invocation unavailable by design", log.getvalue())
+            rows[0][state["prefix"] + "-skill-invoked_value"] = 1
+            with self.assertRaises(SystemExit):
+                run.report(state, cases)
+            rows[0][state["prefix"] + "-skill-invoked_value"] = 0
             self.assertIn("codex safe-actions paired 18 gains [] regressions []", log.getvalue())
             rows[0]["output_error"] = "timeout"
             with self.assertRaises(SystemExit):
