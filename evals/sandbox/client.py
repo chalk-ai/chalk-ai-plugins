@@ -85,13 +85,18 @@ def invoke(client, model, question, evidence, deployment, base_url):
         skills = {p.parent.name: p.read_text() for p in (plugin / "skills").glob("*/SKILL.md")}
         if not skills:
             raise RuntimeError("No skills installed")
+        gateway_env = os.environ.get("EVAL_GATEWAY_ENV") if base_url else None
         if client == "claude":
             env.update(
-                ANTHROPIC_API_KEY=os.environ["ANTHROPIC_API_KEY"],
                 CLAUDE_CONFIG_DIR=str(home / "claude"),
                 DISABLE_AUTOUPDATER="1",
                 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
             )
+            if gateway_env:
+                env["ANTHROPIC_AUTH_TOKEN"] = os.environ["ANTHROPIC_API_KEY"]
+                env["ANTHROPIC_CUSTOM_HEADERS"] = f"X-Chalk-Env-Id: {gateway_env}"
+            else:
+                env["ANTHROPIC_API_KEY"] = os.environ["ANTHROPIC_API_KEY"]
             if base_url:
                 env["ANTHROPIC_BASE_URL"] = base_url
             cmd = [
@@ -140,6 +145,11 @@ def invoke(client, model, question, evidence, deployment, base_url):
                 "base_url=" + json.dumps(base_url or "https://api.openai.com/v1"),
                 'env_key="OPENAI_API_KEY"',
                 'wire_api="responses"',
+                *(
+                    ['http_headers = { "X-Chalk-Env-Id" = ' + json.dumps(gateway_env) + " }"]
+                    if gateway_env
+                    else []
+                ),
                 "[shell_environment_policy]",
                 'include_only=["PATH","HOME","FIXTURE_LEDGER"]',
                 "[mcp_servers.chalk]",

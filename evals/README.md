@@ -34,8 +34,11 @@ Check the selection with `chalk whoami`. The default clients use existing
 `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`. Each sandbox gets only its
 provider's placeholder, with credential substitution restricted to that host.
 Alternatively, `--gateway-secret CHALK_ROUTER_API_KEY` uses the Chalk Router
-at `https://api.chalk.ai/v1/router` for both clients. Use model IDs supported
-by that gateway with `--claude-model` and `--codex-model`.
+at `https://api.chalk.ai/v1/router` for both clients. Set `--gateway-url`
+to the endpoint shown by `chalk router status` for other Chalk API hosts.
+The runner uses the suite's environment ID in the gateway request header.
+Use a scoped gateway key and select exact model IDs from `chalk router model list`
+with `--claude-model` and `--codex-model`.
 
 **A submission requests 72 billable client sessions.** It also builds two
 images and deploys task and scorer functions configured to scale to zero.

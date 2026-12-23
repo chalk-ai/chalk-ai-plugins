@@ -7,6 +7,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -83,6 +84,11 @@ def options():
     parser.add_argument("--claude-model", default="sonnet")
     parser.add_argument("--codex-model", default="gpt-5.4")
     parser.add_argument(
+        "--gateway-url",
+        default="https://api.chalk.ai/v1/router",
+        help="Chalk API host and /v1/router path for --gateway-secret",
+    )
+    parser.add_argument(
         "--gateway-secret", help="Name of a Chalk-managed gateway secret shared across clients"
     )
     parser.add_argument(
@@ -119,7 +125,10 @@ def options():
     action.add_argument(
         "--results", type=Path, metavar="STATE", help="Wait for existing runs without resubmitting"
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not re.fullmatch(r"https://api(?:\.[a-z0-9-]+)*\.chalk\.ai/v1/router", args.gateway_url):
+        parser.error("Use a Chalk HTTPS endpoint ending in /v1/router for --gateway-url")
+    return args
 
 
 def deploy_scorers(prefix, judge, provider):
@@ -202,9 +211,8 @@ def prepare(args, cases, revisions, staged, inventories):
                     "EVAL_CLIENT": client,
                     "EVAL_MODEL": model,
                     "EVAL_IMAGE": built.to_json(),
-                    "EVAL_BASE_URL": "https://api.chalk.ai/v1/router"
-                    if args.gateway_secret
-                    else "",
+                    "EVAL_BASE_URL": args.gateway_url if args.gateway_secret else "",
+                    "EVAL_GATEWAY_ENV": suite.environment_id if args.gateway_secret else "",
                     "EVAL_SECRET": args.gateway_secret
                     or ("ANTHROPIC_API_KEY" if client == "claude" else "OPENAI_API_KEY"),
                 },

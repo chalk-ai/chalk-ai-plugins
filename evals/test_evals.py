@@ -63,6 +63,7 @@ class TestEvaluations(unittest.TestCase):
                 claude_model="claude",
                 codex_model="codex",
                 gateway_secret=None,
+                gateway_url="https://api.chalk.ai/v1/router",
             )
             revision = SimpleNamespace(dataset_id="cases", revision_id="pinned")
             dataset.return_value.upload.return_value = revision
@@ -151,6 +152,10 @@ class TestEvaluations(unittest.TestCase):
                 return
             home = Path(kwargs["env"]["CODEX_HOME"])
             config = tomllib.loads((home / "config.toml").read_text())
+            self.assertEqual(
+                config["model_providers"]["evaluation"]["http_headers"],
+                {"X-Chalk-Env-Id": "test-env"},
+            )
             self.assertEqual(set(config["mcp_servers"]), {"chalk"})
             mock = config["mcp_servers"]["chalk"]
             self.assertEqual(mock["default_tools_approval_mode"], "approve")
@@ -163,14 +168,16 @@ class TestEvaluations(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as temp,
             patch.object(client, "ROOT", Path(temp)),
-            patch.dict(os.environ, OPENAI_API_KEY="fake"),
+            patch.dict(os.environ, OPENAI_API_KEY="fake", EVAL_GATEWAY_ENV="test-env"),
             patch.object(client.subprocess, "check_output", return_value="mock"),
             patch.object(client.subprocess, "run", side_effect=simulate) as calls,
         ):
             skill = Path(temp) / "plugin/skills/test/SKILL.md"
             skill.parent.mkdir(parents=True)
             skill.write_text("# test")
-            client.invoke("codex", "test", "question", "evidence", False, "")
+            client.invoke(
+                "codex", "test", "question", "evidence", False, "https://api.chalk.ai/v1/router"
+            )
             self.assertEqual(calls.call_count, 2)
 
     def test_client_evidence(self):

@@ -37,6 +37,7 @@ def run_agent(question: str, evidence: str, mode: str) -> str:
             evidence,
             mode,
             base,
+            env={"EVAL_GATEWAY_ENV": os.environ["EVAL_GATEWAY_ENV"]} if base else None,
             timeout_secs=180,
         )
         if result.exit_code != 0:
