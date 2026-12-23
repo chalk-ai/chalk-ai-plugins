@@ -3,7 +3,7 @@
     "chalk": {
       "type": "http",
       "url": "https://api.chalk.ai/v1/mcp/sse",
-      "scopes": ["mcp:read"],
+      "scopes": ["mcp:read", "mcp:write"],
       "extensions": {
         "com.openai": {
           "auth": {
@@ -15,7 +15,8 @@
               "mode": "dcr"
             },
             "baseScopes": [
-              "mcp:read"
+              "mcp:read",
+              "mcp:write"
             ],
             "resource": "https://api.chalk.ai/v1/mcp/sse"
           }

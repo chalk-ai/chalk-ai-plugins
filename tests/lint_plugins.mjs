@@ -214,6 +214,10 @@ if (pluginDirs.length !== 1 || pluginDirs[0] !== "chalk") {
 }
 const claude = readJson("plugins/chalk/.claude-plugin/plugin.json");
 const codex = readJson("plugins/chalk/.codex-plugin/plugin.json");
+const entry = claudeCatalog?.plugins?.find(p => p.name === "chalk");
+if (claude?.description !== codex?.description || entry?.description !== claude?.description) {
+  fail("Claude and OpenAI listings must share the plugin description");
+}
 const launcher = claude?.lspServers?.chalk;
 if (launcher?.command !== "${CLAUDE_PLUGIN_ROOT}/scripts/chalk-lsp.sh" ||
     launcher?.args?.[0] !== "server" ||
@@ -234,14 +238,16 @@ const servers = readJson("plugins/chalk/.mcp.json")?.mcpServers;
 const server = servers?.chalk;
 const auth = server?.extensions?.["com.openai"]?.auth;
 const endpoint = "https://api.chalk.ai/v1/mcp/sse";
+const hasChalkScopes = scopes => Array.isArray(scopes) && scopes.length === 2 &&
+  scopes.includes("mcp:read") && scopes.includes("mcp:write");
 if (codex?.mcpServers !== "./.mcp.json" || Object.keys(servers ?? {}).length !== 1 ||
     server?.type !== "http" || server.url !== endpoint || server.headers || server.env ||
     auth?.type !== "oauth" || auth.client?.mode !== "dcr" || auth.resource !== endpoint ||
     auth.authorizationUrl !== "https://api.chalk.ai/v1/oauth/authorize" ||
     auth.tokenUrl !== "https://api.chalk.ai/v1/oauth/token" ||
     auth.registrationUrl !== "https://api.chalk.ai/v1/oauth/register" ||
-    auth.baseScopes?.join(" ") !== "mcp:read" || server.scopes?.join(" ") !== "mcp:read") {
-  fail("Expected one hosted Chalk MCP server with read-only OpenAI OAuth and dynamic registration");
+    !hasChalkScopes(auth.baseScopes) || !hasChalkScopes(server.scopes)) {
+  fail("Expected one hosted Chalk MCP server with read and write scopes and dynamic registration");
 }
 const metadata = codex?.extensions?.["com.openai"];
 const cases = metadata?.review?.test_cases;
@@ -252,6 +258,11 @@ if (cases?.positive?.length !== 5 || cases.negative?.length !== 3 ||
   fail("Expected five positive and three negative MCP review cases and release notes");
 }
 const listing = codex?.interface;
+const prompts = listing?.defaultPrompt;
+if (!Array.isArray(prompts) || prompts.length !== 3 || new Set(prompts).size !== 3 ||
+    prompts.some(p => typeof p !== "string" || !p.trim() || p.length > 128 || p.includes("@"))) {
+  fail("Expected three distinct OpenAI starter prompts of at most 128 characters without mentions");
+}
 for (const key of ["websiteURL", "supportURL", "privacyPolicyURL", "termsOfServiceURL"]) {
   if (!listing?.[key]?.startsWith("https://")) fail(`Expected HTTPS link in interface.${key}`);
 }

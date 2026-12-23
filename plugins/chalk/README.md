@@ -1,20 +1,22 @@
 # Chalk
 
-Connect to Chalk to explore your environments, inspect datasets and models,
-search documentation and investigate logs. The four included skills also help
-with resolver acceleration, plan caching, function deployment and vLLM costs.
-You can ask about pasted code or redacted logs without connecting.
+Debug an agent, evaluate it on a test set or serve an open-weight model.
+Connect to Chalk to inspect your environment and run approved actions.
+You can also ask about pasted code or redacted logs without connecting.
 
 ## Try it
 
-| Ask | What happens |
-| --- | --- |
-| Which Chalk environments can I access? | List the environments available to your connected team. |
-| Which active models are registered in Chalk? | Look up model names and latest versions in the current environment. |
-| Why does this resolver fail static acceleration? | Inspect the code, explain the diagnostic and suggest an equivalent rewrite. |
-| Why does this query keep missing the plan cache? | Compare the inputs and planner options in two plan computations. |
-| Prepare this Python function for deployment on Chalk. | Write a standalone function using the Chalk Compute SDK. |
-| Estimate the cost of serving this model. | Use supplied measurements or run an authorized benchmark to estimate cost per million tokens. |
+| Area | Ask | What happens |
+| --- | --- | --- |
+| Agents | Why did my agent time out on this trace? | [Trace the failure](skills/debug-chalk-agent/SKILL.md) through logs, tool calls and sandbox diagnostics. |
+| Agents | Write a Chalk evaluation for this test set. | [Prepare Python SDK code](skills/chalk-evaluations/SKILL.md) with the dataset revision, task and scorers. |
+| Agents | Which cases got worse between these two runs? | Compare matched cases and separate score changes from task and scorer errors. |
+| Agents | Prepare this Python function for deployment. | [Review the code and deployment steps](skills/deploy-chalk-function/SKILL.md) before uploading anything. |
+| Models | How can I serve this model on Chalk? | [Plan an authenticated vLLM endpoint](skills/serve-and-benchmark-vllm/SKILL.md) and check available GPUs and cost. |
+| Models | Estimate my cost per million tokens. | Use supplied measurements or run an approved benchmark against an isolated endpoint. |
+| Data | Which dataset revision did we use? | Look up dataset metadata and check the evaluation definition with the SDK. |
+| Data | Why does this resolver fail static acceleration? | [Inspect the code and suggest a rewrite](skills/accelerate-python-resolvers/SKILL.md). |
+| Data | Why does my query keep missing the plan cache? | [Compare inputs and planner options](skills/debug-plan-cache-misses/SKILL.md) across two requests. |
 
 ## Install
 
@@ -43,11 +45,12 @@ account with access to the team and environment you want to use.
    skills with `gh skill install chalk-ai/chalk-ai-plugins`.
 2. In Claude Code, open `/mcp` and select the plugin's Chalk server to
    authenticate. In Codex, check `codex mcp list` and run
-   `codex mcp login chalk --scopes mcp:read`. In ChatGPT, choose **Connect**
+   `codex mcp login chalk --scopes mcp:read,mcp:write`. In ChatGPT, choose **Connect**
    on the Chalk plugin when available.
 3. Sign in to Chalk in your browser. Confirm the team, environment and access
-   requested before approving. The OpenAI listing requests `mcp:read`.
-   Other clients may request write access too. Decline unexpected permissions.
+   requested before approving. This plugin requests `mcp:read` and `mcp:write`.
+   Decline unexpected permissions. If upgrading with a read-only grant,
+   reconnect and approve both scopes before using write tools.
 4. Ask “Which user and environment is Chalk connected to?” Check the answer
    before asking for project data. If no environment is selected, ask for
    available environments and specify the one to use.
@@ -74,6 +77,14 @@ your task in your project environment.
   depends on both the OAuth grant and your Chalk permissions. Connections
   with write access may modify resources or run billable workloads. Review
   the target and cost before approving such actions.
+- **Agent debugging** uses traces, logs and sandbox metadata. Redact
+  sensitive payloads before sharing examples. Diagnosis requires no replay.
+- **Evaluations** use the `chalkcompute` Python SDK. Reading results with
+  `pyarrow` can load the full dataset into the execution environment. Use a
+  trusted terminal or approve a temporary Chalk sandbox. A sandbox with
+  Chalk identity can act with your permissions. Review its code, image and
+  lifetime before starting it. Confirm cleanup afterward. Runs can call
+  external services, incur charges and continue after sandbox termination.
 - **Resolver checks** use your project's Python interpreter and `chalkpy`.
   Exporting a project imports its code. With your approval, the diagnostic
   script sends the complete graph, including captured global values, to
@@ -85,6 +96,10 @@ your task in your project environment.
 - **Deployments** use `chalkcompute`. Importing a decorated module can
   build an image, upload code and register a remote function. Calling that
   function sends its arguments to Chalk. Both actions require your approval.
+- **Model serving** uses `chalkcompute` to deploy a scaling group with an
+  authenticated endpoint. It may fetch images and model weights. A running
+  GPU replica continues to incur charges even without requests. Check the
+  replica limits and plan how to stop the service before deploying.
 - **Benchmarks** use Python 3.12+ and `httpx` to send synthetic prompts to
   an authorized vLLM endpoint and read its metrics. For protected endpoints,
   use an authenticated local proxy. The Chalk CLI can start and stop a
@@ -95,7 +110,7 @@ your task in your project environment.
 
 Claude Code can start the local `chalk-lsp` language server for Python files
 when the project root contains `chalk.yaml` or `chalk.yml`. It reads project
-files to provide diagnostics. MCP and all four skills work without the language server.
+files to provide diagnostics. MCP and all six skills work without the language server.
 
 On macOS or Linux, download and review [Chalk's installer](https://api.chalk.ai/lsp/install.sh)
 and run it once with Bash. It downloads and verifies the server, then installs

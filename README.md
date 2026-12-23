@@ -1,10 +1,10 @@
 # Chalk for Claude Code, ChatGPT and Codex
 
-Connect the [Chalk plugin](plugins/chalk/README.md) to your Chalk account
-over MCP to explore environments, datasets and models, search the documentation
-and investigate logs. The plugin also includes four skills for resolver
-acceleration, query plan cache analysis, Python function deployments and
-vLLM benchmarking. Claude Code can also run the Chalk language server.
+Use the [Chalk plugin](plugins/chalk/README.md) to debug agents, evaluate them
+on a test set and serve open-weight models with vLLM. Its six skills also cover
+resolver acceleration, query plan cache analysis and Python function deployment.
+The plugin requests read and write access to Chalk over MCP. Claude Code can
+also run the Chalk language server.
 
 ## Install from GitHub
 
@@ -28,6 +28,12 @@ To install just the skills with the GitHub CLI, use
 OAuth. The plugin includes the remote server configuration. Check for an
 existing connection before installing it. The [plugin guide](plugins/chalk/README.md)
 covers optional language support, data handling and example prompts.
+
+### Upgrading from 1.1
+
+Reconnect to approve `mcp:read` and `mcp:write` before using write tools.
+Update saved references to `benchmark-vllm-model` to use
+`serve-and-benchmark-vllm`. The same benchmark script ships under the new name.
 
 ### Upgrading from individual plugins
 

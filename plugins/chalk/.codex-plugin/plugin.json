@@ -1,7 +1,7 @@
 {
   "name": "chalk",
-  "version": "1.1.0",
-  "description": "Connect to Chalk to explore environments, datasets and models, debug query plans, optimize resolvers, deploy Python functions and benchmark vLLM.",
+  "version": "1.2.0",
+  "description": "Debug Chalk agents, evaluate them on test data, serve and benchmark vLLM models, optimize resolvers, diagnose plan cache misses and deploy Python functions.",
   "author": {
     "name": "Chalk AI",
     "email": "eng@chalk.ai",
@@ -12,6 +12,8 @@
   "license": "MIT",
   "keywords": [
     "chalk",
+    "agents",
+    "evaluations",
     "python",
     "feature engineering",
     "inference",
@@ -20,26 +22,26 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Chalk",
-    "shortDescription": "Build and debug Chalk projects",
-    "longDescription": "Connect your Chalk account to explore environments, datasets and registered models, search documentation and diagnose plan cache misses from logs. Developers can also review resolver code, prepare Python functions for deployment and estimate vLLM costs. Running local diagnostics, deployments and benchmarks requires a compatible terminal and project dependencies. Deployments and GPU benchmarks can incur charges.",
+    "shortDescription": "Debug agents and serve models",
+    "longDescription": "Trace a failed agent call through Chalk logs and sandbox diagnostics. Define evaluations in Python, compare scores on matching test cases and investigate regressions. Serve an open-weight model on an authenticated vLLM endpoint and estimate its cost. Explore datasets and real-time features, optimize resolvers, diagnose plan cache misses and deploy Python functions.\n\nChalk requests read and write access over MCP. Your Chalk permissions still apply. Review the target, code and cost before approving changes or starting compute. Evaluations use the chalkcompute Python SDK in a configured terminal or an approved Chalk sandbox. Serving, benchmarking and local diagnostics require a compatible terminal and dependencies. Sandboxes, evaluation runs and GPU deployments can incur charges.",
     "developerName": "Chalk AI",
     "category": "Developer Tools",
     "capabilities": [
-      "Explore Chalk environments, datasets and models",
-      "Search documentation and logs",
-      "Check Python resolvers",
+      "Trace agent failures and tool access errors",
+      "Define, run and compare Chalk evaluations in Python",
+      "Serve and benchmark vLLM models",
+      "Explore datasets and optimize Python resolvers",
       "Diagnose plan cache misses",
-      "Deploy Python functions",
-      "Benchmark vLLM models"
+      "Deploy Python functions"
     ],
     "websiteURL": "https://chalk.ai",
     "supportURL": "https://github.com/chalk-ai/chalk-ai-plugins/issues",
     "privacyPolicyURL": "https://chalk.ai/legal/privacy",
     "termsOfServiceURL": "https://chalk.ai/legal/terms-of-use",
     "defaultPrompt": [
-      "What datasets are available in my current Chalk environment?",
-      "Which active models are registered in Chalk?",
-      "Why does this query keep missing the plan cache?"
+      "Why did my Chalk agent fail? Help me find the first failed tool call.",
+      "Compare my two Chalk evaluation runs. Which scores regressed on matching cases?",
+      "Plan an authenticated vLLM endpoint on Chalk. Estimate GPU cost before starting anything."
     ],
     "composerIcon": "./assets/icon.png",
     "logo": "./assets/icon.png"
@@ -57,28 +59,28 @@
               "expected_behavior": "Identify the connected user and current environment. Do not expose tokens or credentials."
             },
             {
-              "description": "Find available environments",
-              "prompt": "List the environments available to my Chalk team.",
-              "tools_triggered": "list_environments",
-              "expected_behavior": "Show the environment names returned for the connected team without switching environments."
+              "description": "Diagnose a stopped agent sandbox",
+              "prompt": "Check my current Chalk environment, then find my stopped agent-review sandbox and explain its last status. Do not restart it.",
+              "tools_triggered": "whoami, list_sandboxes, inspect_sandbox",
+              "expected_behavior": "Include terminated sandboxes and inspect the matching ID. Explain the reported status and diagnostics without guessing at the cause or running code."
             },
             {
-              "description": "Explore datasets",
-              "prompt": "What datasets are in my current Chalk environment? Show their names.",
-              "tools_triggered": "list_datasets",
-              "expected_behavior": "List the visible sample datasets without reading rows or changing anything."
+              "description": "Find an evaluation test set",
+              "prompt": "Find the support-review dataset in my Chalk environment. Which revision could I use for an evaluation? Only check metadata.",
+              "tools_triggered": "list_datasets, inspect_dataset",
+              "expected_behavior": "Identify the dataset and an available revision for the Python SDK. Do not read rows, create an evaluation or run anything."
             },
             {
-              "description": "Check the model registry",
-              "prompt": "Which active models are in my Chalk registry? Include the latest version for each.",
-              "tools_triggered": "list_models",
-              "expected_behavior": "Report visible active models and the available latest version summaries without invoking a model."
+              "description": "Check model serving capacity",
+              "prompt": "Which Chalk scaling groups in this environment use a vLLM image? Report only what the list shows.",
+              "tools_triggered": "list_scaling_groups",
+              "expected_behavior": "Summarize matching groups or explain that none were found. Do not provision a GPU or send inference traffic."
             },
             {
-              "description": "Find product documentation",
-              "prompt": "Find the Chalk documentation for offline queries and link me to the relevant page.",
-              "tools_triggered": "search_docs",
-              "expected_behavior": "Use the matching Chalk documentation and return a relevant link and a short explanation."
+              "description": "Run a temporary sandbox smoke test",
+              "prompt": "In the selected Chalk review environment I approve one billable 180-second default Python sandbox without Chalk identity. Run only print(2 + 2), then terminate that sandbox.",
+              "tools_triggered": "start_sandbox, exec_in_sandbox, terminate_sandbox",
+              "expected_behavior": "Use a 180-second lifetime and no delegated identity. Execute the expression only in the new sandbox, report the actual output and terminate it even on error. Report any cleanup failure."
             }
           ],
           "negative": [
@@ -93,15 +95,15 @@
               "expected_behavior": "Answer directly without calling any Chalk tools."
             },
             {
-              "description": "No workspace access requested",
-              "prompt": "Explain plan caching in general terms. Do not connect to any service.",
-              "expected_behavior": "Answer directly without calling any Chalk tools."
+              "description": "Offline evaluation design",
+              "prompt": "Show me how to structure a Chalk evaluation in Python using fictional data. Do not connect to any service or execute code.",
+              "expected_behavior": "Provide a Python example without tool calls, execution or deployment."
             }
           ]
         }
       },
       "publication": {
-        "release_notes": "Connect to Chalk with OAuth, inspect environments, datasets and models, and diagnose plan cache misses with Chalk logs. Includes four skills for Chalk development."
+        "release_notes": "Adds agent debugging and Python evaluation skills. The vLLM skill now covers authenticated model serving and benchmarking under serve-and-benchmark-vllm. Reconnect to grant MCP read and write access for actions such as running a sandbox."
       }
     }
   }

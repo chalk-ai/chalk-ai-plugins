@@ -1,7 +1,7 @@
 {
   "name": "chalk",
-  "version": "1.1.0",
-  "description": "Connect to Chalk to explore environments, datasets and models, debug query plans, optimize resolvers, deploy Python functions and benchmark vLLM.",
+  "version": "1.2.0",
+  "description": "Debug Chalk agents, evaluate them on test data, serve and benchmark vLLM models, optimize resolvers, diagnose plan cache misses and deploy Python functions.",
   "author": {
     "name": "Chalk AI",
     "email": "eng@chalk.ai",
@@ -13,6 +13,8 @@
   "license": "MIT",
   "keywords": [
     "chalk",
+    "agents",
+    "evaluations",
     "python",
     "feature engineering",
     "inference",

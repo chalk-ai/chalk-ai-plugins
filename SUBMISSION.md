@@ -9,10 +9,11 @@ A GitHub merge and a successful package build do not publish a listing.
 | --- | --- |
 | Name and publisher | Chalk by Chalk AI |
 | Category | Developer Tools |
-| Subtitle | Build and debug Chalk projects |
-| Connector description | Explore your Chalk environments, datasets and model registry. Search documentation and investigate logs while respecting the connected account's permissions. |
+| Subtitle | Debug agents and serve models |
+| Connector description | Investigate agent traces and logs, inspect datasets and model serving infrastructure, and run code in approved Chalk sandboxes. Write actions can change resources and incur charges. |
+| Plugin bundle | Debug Chalk agents, evaluate them on test data, serve and benchmark vLLM models, optimize resolvers, diagnose plan cache misses and deploy Python functions. |
 | Server | `https://api.chalk.ai/v1/mcp/sse` (Streamable HTTP) |
-| Authentication | Required, OAuth 2.0 with dynamic client registration and PKCE S256 |
+| Authentication | Required, OAuth 2.0 with dynamic client registration and PKCE S256. Request `mcp:read` and `mcp:write`. |
 | Website and docs | [Chalk](https://chalk.ai) · [MCP guide](https://docs.chalk.ai/docs/mcp-server) · [Plugin setup](plugins/chalk/README.md) |
 | Legal and support | [Privacy](https://chalk.ai/legal/privacy) · [Terms](https://chalk.ai/legal/terms-of-use) · [Support](https://github.com/chalk-ai/chalk-ai-plugins/issues) · support@chalk.ai |
 | Icon | [1024 × 1024 PNG](plugins/chalk/assets/icon.png) |
@@ -23,17 +24,22 @@ A GitHub merge and a successful package build do not publish a listing.
   [package checks](README.md#develop-and-verify) and `node scripts/check-mcp.mjs`.
   This checks public discovery, including RFC 9207 support. Allow cached
   metadata to refresh. It does not sign in or run tools.
-- Use a dedicated test account with an isolated team, a selected environment,
-  a sample dataset and a registered active model with a version. Use synthetic
-  data only. Check the account can sign in from a fresh browser. Keep it
-  available for re-review and keep all credentials out of Git and recordings.
+- Use a dedicated account with an isolated team and selected environment.
+  Seed one stopped `agent-review` sandbox owned by this account and a
+  `support-review` dataset with a revision. Use synthetic data only.
+  Grant access to inspect these fixtures and list scaling groups. An empty
+  group list is fine. Preapprove a budget for the temporary Python sandbox
+  case and check that creation, execution and cleanup are permitted.
+  Verify fresh sign-in and keep the account available for re-review.
+  Keep all credentials out of Git and recordings.
 - Connect from each client. Decline once, then approve a fresh login. Check
   that `whoami` identifies the right environment. Inspect `tools/list` for
   titles and accurate safety hints. Verify a read-only grant omits write tools.
-  Revoke the grant in Chalk, check access stops, then reconnect.
+  Reconnect with both scopes and check for `start_sandbox`, `exec_in_sandbox`
+  and `terminate_sandbox`. Revoke the grant, check access stops, then reconnect.
 - Confirm the data disclosures with the publisher. Tool arguments go to Chalk,
   results can enter the conversation and write access can affect resources.
-  Check the [local workflows](plugins/chalk/README.md#what-runs-and-what-leaves-your-machine)
+  Check the [SDK and local workflows](plugins/chalk/README.md#what-runs-and-what-leaves-your-machine)
   separately. Verify planning a deployment or estimating cost alone launches nothing.
 
 ## Claude
@@ -66,27 +72,33 @@ See [submitting a connector](https://claude.com/docs/connectors/building/submiss
 1. In [OpenAI Plugins](https://platform.openai.com/plugins), select Chalk's
    organization, project and verified business identity. Use an owner account
    or a role with Apps Management Write. Upload `dist/chalk-openai.zip` from
-   the release build as the initial submission. It includes the remote server,
-   OAuth configuration, four skills, icon and license. The LSP is Claude-only.
+   the release build. It includes the remote server, OAuth configuration,
+   six skills, icon and license. The LSP is Claude-only. For an existing
+   listing, upload a new version and compare the live and uploaded MCP
+   configuration. Choose **Stage Update** for the new scopes and reconnect
+   before testing.
 2. Serve the portal's exact challenge token as plain text at its specified
    `https://<host>/.well-known/openai-apps-challenge` URL. Use the eligible
    host shown there and check for an existing challenge before deployment.
    Complete verification. Confirm the callback shown by OpenAI exactly matches
    `https://chatgpt.com/connector_platform_oauth_redirect`. Resolve any
    mismatch before continuing. Never allow wildcard redirect paths.
-3. Connect the server. Verify the consent screen requests `mcp:read`, check
-   the discovered tools, and resolve any scan findings. In **Review details**,
-   enter the reviewer login URL, credentials, team, environment and sign-in
-   steps in the secure fields. Use an isolated account that requires no MFA
-   approval, email link, one-time code or private network.
+3. Connect the server. Verify the consent screen requests both
+   `mcp:read` and `mcp:write`. Check the discovered tools and resolve any scan
+   findings. In **Review details**, enter the reviewer login URL, credentials,
+   team, environment and sign-in steps in the secure fields. Use an
+   isolated account that requires no MFA approval, email link, one-time
+   code or private network.
 4. Run all eight cases under `extensions.com.openai.review.test_cases` in the
    [manifest](plugins/chalk/.codex-plugin/plugin.json). They are imported
    from the ZIP. Change them in source and rebuild if needed. In a fresh
    chat for each case, confirm the tool calls and results match expectations.
-   The negative prompts should make no Chalk calls.
-5. Record a walkthrough of setup, consent, the five lookups (account,
-   environments, datasets, models and docs) and the three negative cases.
-   Hide secrets. Add a reviewer-accessible recording URL, check playback
+   The negative prompts should make no Chalk calls. Confirm the sandbox
+   case prints `4` without delegated identity and terminates only the new
+   sandbox, including on execution failure. Check its ID after cleanup.
+5. Record setup, consent, the four inspections (account, stopped sandbox,
+   dataset and scaling groups), the sandbox action and the three negative
+   cases. Hide secrets. Add a reviewer-accessible recording URL, check playback
    signed out, confirm the imported release notes, availability, commerce
    and policy declarations, then submit. Publish after approval.
 
