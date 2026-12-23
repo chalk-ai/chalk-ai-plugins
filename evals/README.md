@@ -41,7 +41,9 @@ by that gateway with `--claude-model` and `--codex-model`.
 images and deploys task and scorer functions configured to scale to zero.
 The optional `--judge` adds one model grade per successful row through the
 environment's Chalk Router identity. Choose an available model from
-`chalk router model list`. Omit that flag to measure routing and actions alone.
+`chalk router model list`. Without Router access, use `--judge-provider openai`
+with `--judge gpt-4.1-mini` to use the managed `OPENAI_API_KEY` directly.
+Omit `--judge` to measure routing and actions alone.
 
 ```sh
 mkdir -p evals/runs
@@ -49,6 +51,12 @@ uv run evals/run.py --base origin/main --candidate HEAD \
   --claude-model sonnet --codex-model gpt-5.4 \
   --judge openai/gpt-4.1-mini --submit evals/runs/comparison.json
 ```
+
+To deploy the definitions before granting model access, replace `--submit`
+with `--prepare`. This builds images and deploys functions without starting
+any evaluation runs. Once the selected credentials are ready, launch the
+prepared definitions with `uv run evals/run.py --start evals/runs/comparison.json`.
+Keep the adjacent `.started` file. It prevents a second launch after a timeout.
 
 The runner saves the suite, dataset revision and run IDs as it submits work,
 then waits for results. An existing state path is rejected. If interrupted,

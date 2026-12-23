@@ -48,6 +48,7 @@ class TestEvaluations(unittest.TestCase):
             patch.object(cc, "DatasetClient") as dataset,
             patch.object(cc, "RemoteFunction") as functions,
             patch.object(cc.Evaluation, "create") as definitions,
+            patch.object(cc.Evaluation, "from_id") as lookup,
             patch.object(cc.EvaluationRun, "from_id") as runs,
             patch.object(run, "image_recipe") as recipe,
             redirect_stdout(StringIO()) as log,
@@ -55,6 +56,7 @@ class TestEvaluations(unittest.TestCase):
             args = SimpleNamespace(
                 submit=Path(temp) / "runs.json",
                 judge=None,
+                judge_provider="router",
                 claude_model="claude",
                 codex_model="codex",
                 gateway_secret=None,
@@ -65,7 +67,12 @@ class TestEvaluations(unittest.TestCase):
             definitions.return_value.run.side_effect = [
                 SimpleNamespace(id=str(i), status="pending") for i in range(4)
             ]
-            state = run.submit(args, cases, {"main": "a", "pr": "b"}, Path(temp), inventories)
+            lookup.return_value = definitions.return_value
+            state = run.prepare(args, cases, {"main": "a", "pr": "b"}, Path(temp), inventories)
+            definitions.return_value.run.assert_not_called()
+            state = run.start(args.submit)
+            with self.assertRaises(ValueError):
+                run.start(args.submit)
             self.assertEqual(json.loads(args.submit.read_text()), state)
             dataset.return_value.upload.assert_called_once()
             self.assertEqual(recipe.call_count, 2)
@@ -78,7 +85,7 @@ class TestEvaluations(unittest.TestCase):
                 {(a, c) for a in inventories for c in run.CLIENTS},
             )
             with self.assertRaises(FileExistsError):
-                run.submit(args, cases, {}, Path(temp), inventories)
+                run.prepare(args, cases, {}, Path(temp), inventories)
             rows = [
                 {
                     "case_id": c["case_id"],

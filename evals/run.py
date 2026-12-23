@@ -89,21 +89,34 @@ def options():
         "--judge", help="Chalk judge model ID. Omit for deterministic scoring only."
     )
     parser.add_argument(
+        "--judge-provider",
+        choices=["router", "openai"],
+        default="router",
+        help="Use the Chalk router identity or the managed OPENAI_API_KEY for --judge",
+    )
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument(
+        "--prepare",
+        type=Path,
+        metavar="STATE",
+        help="Deploy all four evaluations without starting runs",
+    )
+    action.add_argument(
+        "--start", type=Path, metavar="STATE", help="Start a prepared comparison once"
+    )
+    action.add_argument(
         "--submit",
         type=Path,
         metavar="STATE",
         help="Launch the 72 sandbox sessions and save run IDs here",
     )
-    parser.add_argument(
+    action.add_argument(
         "--results", type=Path, metavar="STATE", help="Wait for existing runs without resubmitting"
     )
-    args = parser.parse_args()
-    if args.submit and args.results:
-        parser.error("Choose only one of --submit and --results")
-    return args
+    return parser.parse_args()
 
 
-def deploy_scorers(prefix, judge):
+def deploy_scorers(prefix, judge, provider):
     scorers = []
     for f in (tasks.route, tasks.safe_actions):
         scorer = cc.RemoteFunction(
@@ -112,7 +125,11 @@ def deploy_scorers(prefix, judge):
         scorer.deploy()
         scorers.append(scorer)
     if judge:
-        os.environ.update(EVAL_JUDGE_MODEL=judge, EVAL_JUDGE_NAME=prefix + "-quality")
+        os.environ.update(
+            EVAL_JUDGE_MODEL=judge,
+            EVAL_JUDGE_NAME=prefix + "-quality",
+            EVAL_JUDGE_PROVIDER=provider,
+        )
         from quality import judge as quality_scorer
 
         scorers.append(quality_scorer)
@@ -127,26 +144,28 @@ def unsupported(cases, skills):
     )
 
 
-def submit(args, cases, revisions, staged, inventories):
+def save(path, state):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
+        json.dump(state, tmp, indent=2)
+        tmp.write("\n")
+    Path(tmp.name).replace(path)
+
+
+def prepare(args, cases, revisions, staged, inventories):
+    path = args.submit or args.prepare
     prefix = "skills-" + uuid.uuid4().hex[:10]
     state = {"prefix": prefix, "runs": [], "skills": inventories, "judge": args.judge}
 
-    def save():
-        with tempfile.NamedTemporaryFile(mode="w", dir=args.submit.parent, delete=False) as tmp:
-            json.dump(state, tmp, indent=2)
-            tmp.write("\n")
-        Path(tmp.name).replace(args.submit)
-
-    args.submit.touch(exist_ok=False)
-    save()
+    path.touch(exist_ok=False)
+    save(path, state)
     print("Resource prefix", prefix, flush=True)
     suite = cc.EvaluationSuite.create(prefix)
     state["suite_id"] = suite.id
-    save()
+    save(path, state)
     dataset = cc.DatasetClient().upload(prefix + "-cases", cases)
     state["dataset_revision"] = dataset.revision_id
-    save()
-    scorers = deploy_scorers(prefix, args.judge)
+    save(path, state)
+    scorers = deploy_scorers(prefix, args.judge, args.judge_provider)
     for arm, sha in revisions.items():
         built = image_recipe(staged / arm).build(materialize=True)
         for client in CLIENTS:
@@ -180,11 +199,30 @@ def submit(args, cases, revisions, staged, inventories):
             metadata = {"client": client, "model": model, "revision": arm, "git_sha": sha}
             entry = dict(metadata, evaluation_id=definition.id)
             state["runs"].append(entry)
-            save()
-            run = definition.run(metadata=metadata)
-            entry["run_id"] = run.id
-            save()
-            print(name, run.id, run.status, flush=True)
+            save(path, state)
+            print("Prepared", name, definition.id, flush=True)
+    return state
+
+
+def start(path):
+    state = json.loads(path.read_text())
+    entries = state["runs"]
+    expected = {(arm, c) for arm in ("main", "pr") for c in CLIENTS}
+    if (
+        len(entries) != 4
+        or {(e["revision"], e["client"]) for e in entries} != expected
+        or any("run_id" in e for e in entries)
+    ):
+        raise ValueError("Expected four unstarted evaluations. Inspect the suite before retrying.")
+    definitions = [cc.Evaluation.from_id(e["evaluation_id"]) for e in entries]
+    # Reserve this submission before the first RPC. Never retry an ambiguous launch.
+    path.with_name(path.name + ".started").touch(exist_ok=False)
+    for definition, entry in zip(definitions, entries, strict=True):
+        metadata = {k: entry[k] for k in ("client", "model", "revision", "git_sha")}
+        run = definition.run(metadata=metadata)
+        entry["run_id"] = run.id
+        save(path, state)
+        print(entry["revision"], entry["client"], run.id, run.status, flush=True)
     return state
 
 
@@ -262,6 +300,9 @@ def main():
     cases = json.loads((ROOT / "cases.json").read_text())
     if len(cases) != 18 or len({c["case_id"] for c in cases}) != 18:
         raise ValueError("Expected exactly 18 distinct cases")
+    if args.start:
+        report(start(args.start), cases)
+        return
     if args.results:
         report(json.loads(args.results.read_text()), cases)
         return
@@ -279,11 +320,12 @@ def main():
             print("Unavailable skill", unsupported(cases, inventories[arm]))
             image_recipe(staged / arm)
         print("18 scenarios x 2 clients x 2 revisions = 72 sandbox sessions")
-        if not args.submit:
+        if not (args.submit or args.prepare):
             print("Preview only. No deployments, uploads or model requests.")
             return
-        state = submit(args, cases, revisions, staged, inventories)
-    report(state, cases)
+        prepare(args, cases, revisions, staged, inventories)
+    if args.submit:
+        report(start(args.submit), cases)
 
 
 if __name__ == "__main__":
