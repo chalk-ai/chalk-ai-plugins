@@ -82,8 +82,8 @@ def options():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default="origin/main")
     parser.add_argument("--candidate", default="HEAD")
-    parser.add_argument("--claude-model", default="sonnet")
-    parser.add_argument("--codex-model", default="gpt-5.4")
+    parser.add_argument("--claude-model", default="claude-opus-5-6")
+    parser.add_argument("--codex-model", default="gpt-6.1-terra")
     parser.add_argument(
         "--gateway-url",
         default="https://api.chalk.ai/v1/router",

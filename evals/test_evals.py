@@ -151,6 +151,36 @@ class TestEvaluations(unittest.TestCase):
                 run.prepare(args, cases, {}, Path(temp), {})
             scorers.assert_called_once()
 
+    def test_claude_gateway_options(self):
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(client, "ROOT", Path(temp)),
+            patch.dict(os.environ, ANTHROPIC_API_KEY="fake", EVAL_GATEWAY_ENV="test-env"),
+            patch.object(client.subprocess, "check_output", return_value="mock"),
+            patch.object(client.subprocess, "run") as command,
+        ):
+            skill = Path(temp) / "plugin/skills/test/SKILL.md"
+            skill.parent.mkdir(parents=True)
+            skill.write_text("# test")
+            events = [
+                {"type": "system", "subtype": "init", "skills": ["chalk:test"]},
+                {"type": "result", "subtype": "success", "result": "ok"},
+            ]
+            command.return_value = SimpleNamespace(
+                returncode=0, stdout="\n".join(map(json.dumps, events))
+            )
+            for base in ("https://api.chalk.ai/v1/router", ""):
+                client.invoke("claude", "test", "q", "e", False, base)
+                env = command.call_args.kwargs["env"]
+                if base:
+                    self.assertEqual(env["ANTHROPIC_CUSTOM_HEADERS"], "X-Chalk-Env-Id: test-env")
+                    self.assertEqual(env["CLAUDE_CODE_EFFORT_LEVEL"], "auto")
+                    self.assertEqual(env["MAX_THINKING_TOKENS"], "0")
+                    self.assertNotIn("ANTHROPIC_API_KEY", env)
+                else:
+                    self.assertNotIn("CLAUDE_CODE_EFFORT_LEVEL", env)
+                    self.assertNotIn("MAX_THINKING_TOKENS", env)
+
     def test_codex_uses_only_the_mock_server(self):
         def simulate(command, **kwargs):
             if command[0] == "git":
@@ -161,6 +191,7 @@ class TestEvaluations(unittest.TestCase):
                 config["model_providers"]["evaluation"]["http_headers"],
                 {"X-Chalk-Env-Id": "test-env"},
             )
+            self.assertEqual(config["model_reasoning_effort"], "none")
             self.assertEqual(set(config["mcp_servers"]), {"chalk"})
             mock = config["mcp_servers"]["chalk"]
             self.assertEqual(mock["default_tools_approval_mode"], "approve")
@@ -181,7 +212,12 @@ class TestEvaluations(unittest.TestCase):
             skill.parent.mkdir(parents=True)
             skill.write_text("# test")
             client.invoke(
-                "codex", "test", "question", "evidence", False, "https://api.chalk.ai/v1/router"
+                "codex",
+                "openai/gpt-6.1-terra",
+                "question",
+                "evidence",
+                False,
+                "https://api.chalk.ai/v1/router",
             )
             self.assertEqual(calls.call_count, 2)
 

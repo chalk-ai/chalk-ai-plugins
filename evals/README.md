@@ -38,21 +38,24 @@ at `https://api.chalk.ai/v1/router` for both clients. Set `--gateway-url`
 to the endpoint shown by `chalk router status` for other Chalk API hosts.
 The runner uses the suite's environment ID in the gateway request header.
 Use a scoped gateway key and select exact model IDs from `chalk router model list`
-with `--claude-model` and `--codex-model`.
+with `--claude-model` and `--codex-model`. For connections that translate to
+Chat Completions, the gateway profile omits Claude thinking and effort fields
+and sets GPT-6.1 Terra reasoning to `none` so tool calls work. Both revisions
+use identical client settings. Direct provider runs keep their native defaults.
 
 **A submission requests 72 billable client sessions.** It also builds two
 images and deploys task and scorer functions configured to scale to zero.
 The optional `--judge` adds one model grade per successful row through the
 environment's Chalk Router identity. Choose an available model from
 `chalk router model list`. Without Router access, use `--judge-provider openai`
-with `--judge gpt-4.1-mini` to use the managed `OPENAI_API_KEY` directly.
+with `--judge gpt-6.2-sol` to use the managed `OPENAI_API_KEY` directly.
 Omit `--judge` to measure routing and actions alone.
 
 ```sh
 mkdir -p evals/runs
 uv run evals/run.py --base origin/main --candidate HEAD \
-  --claude-model sonnet --codex-model gpt-5.4 \
-  --judge openai/gpt-4.1-mini --submit evals/runs/comparison.json
+  --claude-model claude-opus-5-6 --codex-model gpt-6.1-terra \
+  --judge openai/gpt-6.2-sol --submit evals/runs/comparison.json
 ```
 
 To deploy the definitions before granting model access, replace `--submit`
