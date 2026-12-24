@@ -1,8 +1,10 @@
 # Chalk for Claude Code, ChatGPT and Codex
 
-Use the [Chalk plugin](plugins/chalk/README.md) to debug AI traces, evaluate agents
-on a test set and serve open-weight models with vLLM. Its six skills also cover
-resolver acceleration, query plan cache analysis and Python function deployment.
+Chalk is the platform for production AI. Use the [Chalk plugin](plugins/chalk/README.md)
+to evaluate and debug agents, serve and benchmark models, and work with real-time data.
+Its six skills cover AI traces, evaluations, model serving, resolver acceleration,
+query plan caching, and Python function deployment.
+
 The plugin requests read and write access to Chalk over MCP. Claude Code
 installs from this GitHub marketplace also include the optional Chalk language server.
 
