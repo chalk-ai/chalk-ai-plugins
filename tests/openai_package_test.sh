@@ -20,10 +20,15 @@ diff -u "$tmp/contents" - <<'FILES'
 ./skills/accelerate-python-resolvers/SKILL.md
 ./skills/accelerate-python-resolvers/scripts/accelerator-diagnostics.py
 ./skills/chalk-evaluations/SKILL.md
+./skills/chalk-evaluations/references/compare.md
+./skills/chalk-evaluations/references/sandbox.md
 ./skills/debug-ai-traces/SKILL.md
 ./skills/debug-plan-cache-misses/SKILL.md
+./skills/debug-plan-cache-misses/references/logs.md
 ./skills/deploy-chalk-function/SKILL.md
 ./skills/serve-model/SKILL.md
+./skills/serve-model/references/benchmark.md
+./skills/serve-model/references/deploy.md
 ./skills/serve-model/scripts/bench.py
 FILES
 

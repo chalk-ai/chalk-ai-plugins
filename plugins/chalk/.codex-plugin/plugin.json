@@ -1,6 +1,6 @@
 {
   "name": "chalk",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Debug AI traces, evaluate agents on test data, serve and benchmark models with vLLM, optimize resolvers, diagnose plan cache misses and deploy Python functions.",
   "author": {
     "name": "Chalk AI",
