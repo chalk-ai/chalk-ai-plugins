@@ -1,7 +1,7 @@
 # Chalk
 
-Debug AI traces, evaluate agents on a test set or serve an open-weight model.
-Connect to Chalk to inspect your environment and run approved actions.
+Chalk is the platform for production AI. Connect to your Chalk environment to
+evaluate and debug agents, serve and benchmark models, and work with real-time data.
 You can also ask about pasted code or redacted logs without connecting.
 
 ## Try it

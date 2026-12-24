@@ -1,7 +1,7 @@
 {
   "name": "chalk",
-  "version": "1.2.2",
-  "description": "Debug AI traces, evaluate agents on test data, serve and benchmark models with vLLM, optimize resolvers, diagnose plan cache misses and deploy Python functions.",
+  "version": "1.2.3",
+  "description": "Chalk is the platform for production AI. Evaluate and debug agents, serve and benchmark models, and work with real-time data.",
   "author": {
     "name": "Chalk AI",
     "email": "eng@chalk.ai",
@@ -14,6 +14,8 @@
   "keywords": [
     "chalk",
     "agents",
+    "models",
+    "real-time data",
     "ai traces",
     "evaluations",
     "python",

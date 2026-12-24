@@ -1,7 +1,7 @@
 # Chalk
 
-Build and run production AI with Chalk. Connect Claude to the agents, models
-and data in your Chalk environment.
+Chalk is the platform for production AI. Connect Claude to your Chalk environment
+to evaluate and debug agents, serve and benchmark models, and work with real-time data.
 
 ## Get started
 

@@ -1,7 +1,7 @@
 {
   "name": "chalk",
-  "version": "1.2.2",
-  "description": "Debug AI traces, evaluate agents on test data, serve and benchmark models with vLLM, optimize resolvers, diagnose plan cache misses and deploy Python functions.",
+  "version": "1.2.3",
+  "description": "Chalk is the platform for production AI. Evaluate and debug agents, serve and benchmark models, and work with real-time data.",
   "author": {
     "name": "Chalk AI",
     "email": "eng@chalk.ai",
@@ -13,6 +13,8 @@
   "keywords": [
     "chalk",
     "agents",
+    "models",
+    "real-time data",
     "ai traces",
     "evaluations",
     "python",
@@ -23,8 +25,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Chalk",
-    "shortDescription": "Debug AI traces & serve models",
-    "longDescription": "Use Chalk AI traces, logs and sandbox diagnostics to find slow model requests and failed tool calls. Define evaluations in Python, compare scores on matching test cases and investigate regressions. Serve an open-weight model on an authenticated vLLM endpoint and estimate its cost. Explore datasets and real-time features, optimize resolvers, diagnose plan cache misses and deploy Python functions.\n\nChalk requests read and write access over MCP. Your Chalk permissions still apply. Review the target, code and cost before approving changes or starting compute. Evaluations use the chalkcompute Python SDK in a configured terminal or an approved Chalk sandbox. Serving, benchmarking and local diagnostics require a compatible terminal and dependencies. Sandboxes, evaluation runs and GPU deployments can incur charges.",
+    "shortDescription": "The platform for production AI",
+    "longDescription": "Chalk is the platform for production AI. Work with agents, models, and real-time data in your Chalk environment.\n\nCompare agent evaluations on the same test cases and trace failures to a model request or tool call. Estimate GPU costs before deploying a model, then benchmark its throughput and latency with vLLM. Explore datasets, see how features are computed, and find out why a query is slow. You can also deploy Python functions on Chalk.\n\nChalk requests read and write access over MCP. Your Chalk permissions still apply. Review the target, code, and cost before approving changes or starting compute. Evaluations use the chalkcompute Python SDK in a configured terminal or a Chalk sandbox. Serving, benchmarking, and local diagnostics require a compatible terminal and dependencies. Sandboxes, evaluation runs, and GPU deployments can incur charges.",
     "developerName": "Chalk AI",
     "category": "Developer Tools",
     "capabilities": [
@@ -40,9 +42,9 @@
     "privacyPolicyURL": "https://chalk.ai/legal/privacy",
     "termsOfServiceURL": "https://chalk.ai/legal/terms-of-use",
     "defaultPrompt": [
-      "Which model request or tool call failed first in this Chalk AI trace?",
-      "Compare my two Chalk evaluation runs. Which scores regressed on matching cases?",
-      "Plan an authenticated vLLM endpoint on Chalk. Estimate GPU cost before starting anything."
+      "Compare the last two Chalk evaluation runs for my agent. Which test cases got worse?",
+      "Estimate the GPU cost of serving this model on Chalk with vLLM. Don't deploy anything.",
+      "Which real-time features does this Chalk query use, and how is each one computed?"
     ],
     "composerIcon": "./assets/icon.png",
     "logo": "./assets/icon.png"
@@ -104,7 +106,7 @@
         }
       },
       "publication": {
-        "release_notes": "Packages the six Chalk skills with OpenAI-specific OAuth settings for the hosted Chalk MCP server. The plugin requests read and write access. Your existing Chalk permissions apply."
+        "release_notes": "The starter prompts now cover agent evaluations, model serving costs, and real-time features. Chalk still includes six skills and requests read and write access."
       }
     }
   }

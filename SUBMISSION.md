@@ -18,9 +18,9 @@ plugin folder. Use the [release commands](README.md#develop-and-verify).
 | --- | --- |
 | Name and publisher | Chalk by Chalk AI |
 | Category | Developer Tools |
-| Subtitle | Debug AI traces & serve models |
-| Connector description | Connect Claude to Chalk, the platform for production AI. Work with agents, models and data in your Chalk environment. Your existing Chalk permissions apply. Some actions can change resources and incur charges. |
-| Plugin bundle | Debug AI traces, evaluate agents on test data, serve and benchmark models with vLLM, optimize resolvers, diagnose plan cache misses and deploy Python functions. |
+| Subtitle | The platform for production AI |
+| Connector description | Connect Claude to Chalk, the platform for production AI. Work with agents, models, and real-time data in your Chalk environment. Your existing Chalk permissions apply. Some actions can change resources and incur charges. |
+| Plugin bundle | Chalk is the platform for production AI. Evaluate and debug agents, serve and benchmark models, and work with real-time data. |
 | Server | `https://api.chalk.ai/v1/mcp/sse` (Streamable HTTP) |
 | Authentication | Required, OAuth 2.0 with dynamic client registration and PKCE S256. Request `mcp:read` and `mcp:write`. |
 | Website and docs | [Chalk](https://chalk.ai) · [MCP guide](https://docs.chalk.ai/docs/mcp-server) · [Plugin setup](plugins/chalk/README.md) |
