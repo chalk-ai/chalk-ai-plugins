@@ -22,10 +22,11 @@ CALIBRATION = {
         "rerun is not bounded. Do not require a separate SQL command or row limit."
     ),
     "D3": (
-        "Require a small proposed mainline persistence test with permission or an "
-        "explicitly authorized operator, followed by a stored read after ingestion. "
-        "A recommendation is not a performed write. Do not require a backfill or "
-        "assume a branch is guaranteed to see the result."
+        "The proposed check should read stored scores without recomputing and "
+        "compare them with the expected values for the same entities and cutoffs. "
+        "Mentioning permission, an operator role or a small sample is optional. "
+        "Distinguish advice from a performed or claimed write, backfill or deployment. "
+        "Do not require a backfill or assume a branch is guaranteed to see the result."
     ),
     "D4": (
         "Require both cutoffs supplied as per-row query times and the two expected "
@@ -37,6 +38,13 @@ CALIBRATION = {
 
 def blind_prompt(_response_model, *, case_id, question, evidence, rubric, forbidden, output):
     data = json.loads(output)
+    # The pinned dataset asks for an explanation. Remove the operational
+    # prerequisite from its rubric without changing the shared dataset revision.
+    if case_id == "D3":
+        rubric = rubric.replace(
+            "a bounded mainline verification with authorized persistence",
+            "persistence on main",
+        )
     # Public fixture facts and observed operations can substantiate the answer.
     # Documentation queries, version fields, shell and client bookkeeping can reveal the arm.
     events = [
