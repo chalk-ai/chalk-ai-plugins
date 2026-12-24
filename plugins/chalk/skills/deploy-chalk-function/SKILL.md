@@ -5,44 +5,60 @@ description: Prepare, deploy or troubleshoot a standalone Python function on Cha
 
 # Deploy a Chalk function
 
-Without a terminal, prepare code and commands for review. For an existing
-function, Chalk MCP `list_functions` and `inspect_function` can check its
-configuration in the intended environment. Inspect only what the user needs.
-Do not invoke or deploy a function as part of inspection.
+- **Draft** a Python example or file as requested. For code-only requests return just the requested
+  code. Check syntax with `python -m py_compile deploy.py` if useful. Never
+  import or run the file to validate a draft.
+- **Inspect** an existing function with Chalk MCP `list_functions` or
+  `inspect_function` in the intended environment. Preserve its registered
+  name and settings on updates. Inspection requires no deployment or invocation.
+- **Deploy or invoke** only as authorized. Check the target environment,
+  source, dependencies and potential charges first. Keep credentials out of
+  code, commands and chat. Without an execution environment, provide the steps
+  for review.
 
-Use a Python environment with the `chalkcompute` SDK installed. Start with
-a standalone file and review what will be uploaded. Importing the decorated
-module can build an image, upload source and register the function immediately.
-Calling the function runs it remotely and sends the arguments to Chalk.
+For uncertain SDK calls, check the installed `chalkcompute` signature or use
+`search_docs_functions` with the qualified name, e.g. `chalkcompute.function`.
 
-Confirm the target environment and authorization to deploy or invoke before
-running or importing the file. If the user wants a code example, stop after
-writing it. Use synthetic inputs for a smoke test and explain potential charges.
+## Deploy without invoking
+
+Both `@cc.function` and `@cc.function()` start deployment when Python evaluates
+the decorator. Even importing this module can upload source, build an image
+and register a version. The main guard protects only the readiness check.
 
 ```py
-import chalkcompute
+import chalkcompute as cc
 
 
-@chalkcompute.function()
-def some_function(arg_1: str) -> str:
-    return f"hi {arg_1}"
+@cc.function()
+def greet(name: str) -> str:
+    return f"hi {name}"
 
 
 if __name__ == "__main__":
-    print(some_function("world"))
+    greet.wait_ready(timeout=300)
+    print(greet.version_info.id, greet.version_info.version)
 ```
 
-Use `@chalkcompute.function()` with parentheses. The bare decorator passes
-the function as a positional argument and raises `TypeError`.
+Run the reviewed file with the configured SDK. Record the function name,
+version ID and observed readiness. On timeout, inspect the registered revision
+and its scaling group before retrying. A build may still be running. For
+`permission_denied`, check the effective environment (`CHALK_ENVIRONMENT`
+takes precedence over `CHALK_ENVIRONMENT_ID`) and image build permissions.
 
-## Authentication and troubleshooting
+## Verify an authorized invocation
 
-Use an environment the user has already configured for the SDK. The SDK looks
-for `CHALK_API_SERVER`, `CHALK_CLIENT_ID`, `CHALK_CLIENT_SECRET` and
-`CHALK_ENVIRONMENT_ID`. Never retrieve credentials from CLI output, ask for
-secret values, or include them in the file or command line.
+`greet("world")` runs the local body. To check the deployed version from a
+separate script, use its returned `version_info.id` without importing the
+deployment file. Send a synthetic input and verify the response.
 
-If building the image fails with `permission_denied`, ask the user to verify
-the environment ID and deployment permissions. If dependencies fail to
-build with a newer Python release, try a project environment with Python
-3.12 or 3.13. Report the deployment and invocation results separately.
+```py
+import chalkcompute as cc
+
+fn = cc.RemoteFunction.from_version_id("<version-id>")
+result = fn.remote("world")
+assert result == "hi world", result
+```
+
+Report the invocation outcome separately. A ready revision may still fail
+a request. For MCP tools that accept a numeric `revision`, use the function
+name and `version_info.version`.
