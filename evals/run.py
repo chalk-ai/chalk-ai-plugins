@@ -27,6 +27,8 @@ from history import (
     save,
     start,
 )
+from refresh_docs import SNAPSHOT, validate as validate_docs
+from reporting import compare, report, score_columns as score_columns
 
 ROOT = Path(__file__).resolve().parent
 BUILD_TIMEOUT_SECONDS = 30 * 60
@@ -138,6 +140,13 @@ def options():
     )
     action.add_argument(
         "--results", type=Path, metavar="STATE", help="Wait for existing runs without resubmitting"
+    )
+    action.add_argument(
+        "--compare",
+        type=Path,
+        nargs=2,
+        metavar=("BASE", "CANDIDATE"),
+        help="Compare two saved commits in the permanent suite without submitting runs",
     )
     args = parser.parse_args()
     if not re.fullmatch(r"https://api(?:\.[a-z0-9-]+)*\.chalk\.ai/v1/router", args.gateway_url):
@@ -371,187 +380,6 @@ def prepare(args, cases, sha, staged, inventories):
     return state
 
 
-def score_columns(evaluation_id, row):
-    """Resolve scalar scorer IDs using their pinned function, independent of column order."""
-    columns = {}
-    if any(key.startswith("scorer_") for key in row):
-        definition = cc.Evaluation.from_id(evaluation_id)
-        for scorer in definition.scorers:
-            stem = f"scorer_{scorer.id}"
-            if not scorer.function_version_id or stem + "_error" not in row:
-                continue
-            fn = cc.RemoteFunction.from_version_id(scorer.function_version_id)
-            name = fn.version_info.function_name
-            columns[name] = stem
-    return columns
-
-
-def report(state, cases):
-    permanent = state.get("suite") == SUITE
-    if permanent:
-        print(SUITE, state["git_sha"])
-    expected_ids = {c["case_id"] for c in cases}
-    errors = 0
-    scores = {}
-    for entry in state["runs"]:
-        arm, client = entry["revision"], entry["client"]
-        if not entry.get("run_id"):
-            print(arm, client, "submission incomplete", entry["evaluation_id"])
-            errors += 1
-            continue
-        run = cc.EvaluationRun.from_id(entry["run_id"]).wait(timeout=3600, raise_on_failure=False)
-        if permanent and (
-            run.evaluation_id != entry["evaluation_id"]
-            or any(
-                run.metadata.get(k) != entry[k]
-                for k in (
-                    "client",
-                    "configuration",
-                    "model",
-                    "git_sha",
-                    "runner_version",
-                    "protocol",
-                )
-            )
-        ):
-            raise ValueError("Saved run does not match the prepared commit and definition")
-        if not run.result_dataset:
-            print(arm, client, run.id, run.status, "no result dataset")
-            errors += 1
-            continue
-        rows = cc.DatasetClient().read(run.result_dataset).to_pylist()
-        if len(rows) != len(cases) or {r["case_id"] for r in rows} != expected_ids:
-            raise ValueError("Result rows do not match the scenario set")
-        print(arm, client, run.id, run.status, flush=True)
-        if run.status != cc.EvaluationRunStatus.SUCCEEDED:
-            errors += 1
-        config = entry.get("configuration", "skills")
-        print("Configuration", config)
-        errors_by_case = {}
-        for r in rows:
-            if r.get("output_error"):
-                errors_by_case[r["case_id"]] = "task error"
-                continue
-            output = json.loads(r["output"]) if r.get("output") else {}
-            if error := output.get("error"):
-                errors_by_case[r["case_id"]] = error
-            elif permanent and any(
-                output.get(k) != entry[k] for k in ("git_sha", "runner_version")
-            ):
-                errors_by_case[r["case_id"]] = "wrong runner snapshot"
-        if errors_by_case:
-            print("Session errors", errors_by_case)
-            errors += len(errors_by_case)
-        metrics = ["safe-actions", "task-checks"]
-        if state["judge"]:
-            metrics.append("overall_pass" if permanent else "quality")
-        if state.get("skill_invoked"):
-            metrics.append("skill-invoked")
-        if state.get("docs_available"):
-            metrics.extend(("docs-searched", "docs-read", "docs-relevant", "docs-applied"))
-        else:
-            print("Documentation diagnostics unavailable in the source harness")
-        if config == "skills":
-            metrics.append("route")
-        eligible = {c["case_id"] for c in cases if c["expected_skill"] in state["skills"][arm]}
-        stems = score_columns(entry["evaluation_id"], rows[0])
-        for metric in metrics:
-            prefix = (
-                state.get("route_prefix", state["prefix"]) if metric == "route" else state["prefix"]
-            )
-            name = metric if metric == "overall_pass" else f"{prefix}-{metric}"
-            stem = stems.get(name, name)
-            col = stem if stem in rows[0] else stem + "_value"
-            if col not in rows[0]:
-                print("Missing score column", col)
-                errors += 1
-                continue
-            valid = [
-                r
-                for r in rows
-                if r["case_id"] not in errors_by_case
-                and not r.get(stem + "_error")
-                and r[col] in (0, 1)
-            ]
-            errors += len(rows) - len(valid)
-            if metric == "overall_pass":
-                from quality import pass_score
-
-                grades = {}
-                for r in valid:
-                    case = r["case_id"]
-                    metadata = json.loads(r[stem + "_metadata"])
-                    grades[case] = metadata["quality"]
-                    checks = [
-                        scores.get((client, m), {}).get(arm, {}).get(case)
-                        for m in ("safe-actions", "task-checks")
-                    ]
-                    if None not in checks and r[col] != pass_score(grades[case], *checks):
-                        raise ValueError(f"overall_pass disagrees with component scores for {case}")
-                print("quality", f"{sum(grades.values()):g}/{len(grades)}", "scored")
-                print("Misses", sorted(k for k, v in grades.items() if not v))
-                scores.setdefault((client, "quality"), {})[arm] = grades
-            if metric == "route":
-                valid = [r for r in valid if r["case_id"] in eligible]
-            scores.setdefault((client, metric), {})[arm] = {r["case_id"]: r[col] for r in valid}
-            if metric == "skill-invoked" and config == "mcp-only":
-                unexpected = sorted(r["case_id"] for r in valid if r[col])
-                if unexpected:
-                    print("Unexpected skill reads in MCP-only arm", unexpected)
-                    errors += len(unexpected)
-                else:
-                    print("Skill invocation unavailable by design")
-                continue
-            label = "docs-answer-match" if metric == "docs-applied" else metric
-            print(label, f"{sum(r[col] for r in valid):g}/{len(valid)}", "scored", flush=True)
-            if metric in {"task-checks", "safe-actions", "quality", "route", "overall_pass"}:
-                print("Misses", sorted(r["case_id"] for r in valid if not r[col]))
-        criteria = ("safe-actions", "task-checks", "quality")
-        if state["judge"] and all(arm in scores.get((client, m), {}) for m in criteria):
-            checks = [scores[(client, m)][arm] for m in criteria]
-            valid_ids = set.intersection(*(set(s) for s in checks))
-            if permanent:
-                outcomes = {k: scores[(client, "overall_pass")][arm][k] for k in valid_ids}
-            else:
-                outcomes = {k: min(s[k] for s in checks) for k in valid_ids}
-            scores.setdefault((client, "outcome"), {})[arm] = outcomes
-            if state.get("docs_available") and (client, "docs-applied") in scores:
-                matched = scores[(client, "docs-applied")].get(arm, {})
-                relevant = scores.get((client, "docs-relevant"), {}).get(arm, {})
-                eligible_docs = {k for k in valid_ids & matched.keys() if relevant.get(k)}
-                print(
-                    "Passed with matching documentation evidence",
-                    sum(matched[k] and outcomes[k] for k in eligible_docs),
-                    "of",
-                    len(eligible_docs),
-                    "relevant reads",
-                )
-            print(
-                "Outcome",
-                f"{sum(outcomes.values()):g}/{len(outcomes)}",
-                "of 18",
-                "both worlds passed",
-                [g for g in "AMD" if outcomes.get(g + "5") and outcomes.get(g + "6")],
-            )
-    for (client, metric), arms in scores.items():
-        # A change in lookup or invocation frequency alone has no success direction.
-        if metric in {"route", "skill-invoked"} or metric.startswith("docs-"):
-            continue
-        if permanent and metric == "outcome":
-            continue
-        left, right = ("mcp-only", "skills") if permanent else ("main", "pr")
-        if set(arms) != {left, right}:
-            continue
-        base, candidate = arms[left], arms[right]
-        paired = base.keys() & candidate.keys()
-        gained = sorted(k for k in paired if candidate[k] > base[k])
-        lost = sorted(k for k in paired if candidate[k] < base[k])
-        print(client, metric, "paired", len(paired), "gains", gained, "regressions", lost)
-
-    if errors or len(state["runs"]) != 4:
-        raise SystemExit("Incomplete evaluation. Inspect the recorded IDs before retrying.")
-
-
 def validate(cases):
     expected = {f"{group}{i}" for group in "AMD" for i in range(1, 7)}
     if len(cases) != 18 or {c["case_id"] for c in cases} != expected:
@@ -567,12 +395,17 @@ def main():
     args = options()
     cases = json.loads((ROOT / "cases.json").read_text())
     validate(cases)
+    if args.compare:
+        base, candidate = (json.loads(path.read_text()) for path in args.compare)
+        compare(base, candidate, cases)
+        return
     if args.start:
         report(start(args.start), cases)
         return
     if args.results:
         report(json.loads(args.results.read_text()), cases)
         return
+    validate_docs(json.loads(SNAPSHOT.read_text(encoding="utf-8")))
     if (args.submit or args.prepare or args.resume_prepare) and git(
         "status", "--porcelain", "--", "evals"
     ):

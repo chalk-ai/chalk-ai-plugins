@@ -41,13 +41,39 @@ with an eight-minute lifetime and explicit cleanup.
 ## Preview locally
 
 Run these commands from the repository root with Git and uv. The preview
-lists the commit and available skills and validates both snapshots locally.
+lists the commit and available skills, validates the documentation against the
+pinned Compute SDK and checks both client snapshots locally.
 Commit harness edits before preparing a hosted run.
 
 ```sh
 uv run evals/run.py --commit HEAD
 uv run --no-project --with chalkcompute==2.15.8 --with pyarrow python -m unittest discover -s evals
 ```
+
+## Maintain the documentation fixture
+
+The CLI and tests read [the checked-in snapshot](sandbox/docs.json). They never
+fetch docs during an evaluation. After installing dependencies, the default
+check runs offline. It verifies the snapshot checksum, guide paths, source
+headers, reference URLs and Compute signatures against the installed SDK.
+
+```sh
+uv run evals/refresh_docs.py
+uv run evals/refresh_docs.py --public-dir /path/to/docs-frontend/public
+```
+
+The second command compares the selected excerpts and functions against a
+local docs build containing `llms-pages/docs/*.txt` and
+`function-signatures.json`. Use `--live` in place of `--public-dir PATH` to
+check docs.chalk.ai explicitly. Either source accepts `--signatures FILE` to
+read a separately downloaded signature export. Drift fails the check.
+
+To refresh, repeat the source command with `--write`. The current snapshot
+selects paths, inclusive line ranges and function names. Review the diff
+for moved paragraphs or cut-off examples, adjust ranges if necessary and
+regenerate before committing. Each page hash covers its full source file.
+Freeze the snapshot before the first hosted preparation. A different
+snapshot changes the benchmark and blocks reuse of its definitions.
 
 ## Evaluate a commit
 
@@ -125,6 +151,37 @@ uv run evals/run.py --results "evals/runs/$sha.json"
 
 Keep state files and raw outputs private. Retain the suite, functions, image,
 volume versions and datasets in Chalk.
+
+## Compare two commits
+
+Use two saved state files from the same permanent suite. This reads existing
+results and prints Markdown without launching tasks or scorers.
+
+```sh
+uv run evals/run.py --compare evals/runs/base.json evals/runs/candidate.json
+```
+
+Each table holds the client and configuration fixed. The runner checks the
+environment, definitions, models, dataset revision, benchmark settings and
+scorers before comparing. Rows match by case ID. Each metric uses the cases
+with valid observations on both sides. Coverage gives that count out of 18
+and shows separate counts when availability differs. If no cases overlap,
+the report labels any available figures as unpaired and omits the delta.
+Rate changes use percentage points. Only outcome metrics list gains and regressions.
+
+- **Time and usage** show mean CLI wall time and totals for input and
+  output tokens and CLI-reported USD. These exclude sandbox startup,
+  verification and grading. Cached input counts once. A missing cost, such
+  as on Codex, stays unavailable. Reported cost is an estimate. Partial
+  totals cover only the matched cases.
+- **Tool failures** distinguish failed client attempts from errors returned
+  by the mock MCP server. These can overlap. Unsupported fixtures are a
+  subset of MCP errors. The simulated job timeout in A1 is separate from
+  a CLI timeout.
+- **Failures and missing data** distinguish scored agent misses from task
+  infrastructure errors, failed sessions and scorer errors. Observed usage
+  from failed sessions still counts. Incomplete evaluations exit nonzero.
+  Missing optional usage counters alone do not invalidate a score.
 
 ## Rescore historical comparisons
 
@@ -212,7 +269,8 @@ Changing clients also changes available shell tools and the model.
 - **Documentation diagnostics** measure dispatched queries (including misses),
   nonempty page or signature reads, matching terms in the returned content,
   and a corresponding signal in the answer. Only a passing answer with both
-  signals counts in the final documentation application comparison. This
+  signals counts as `docs-applied` in the report. The underlying scorer's
+  match before the pass requirement appears as `docs-answer-match`. This
   heuristic cannot establish causality. A search snippet, a link in a skill
   or a page heading alone is insufficient. These scores never affect the
   task outcome. Runs without the documentation tools omit the four scorers

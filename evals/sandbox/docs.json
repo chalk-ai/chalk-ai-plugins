@@ -1,5 +1,5 @@
 {
-  "source": "2026-12-23 snapshot of https://docs.chalk.ai/llms-pages{page_path}.txt. sha256 hashes the full file, lines are one-based inclusive, trimmed and joined by blank lines around […]. Functions retain the signatures from each public MCP function reference, with parameter descriptions omitted, a summary and at most one example.",
+  "source": "https://docs.chalk.ai/llms-pages{page_path}.txt and /function-signatures.json. Page hashes cover the full file. Line ranges are one-based and inclusive.",
   "pages": {
     "/docs/compute/model-inference": {
       "title": "Model Inference with vLLM",
@@ -264,18 +264,17 @@
       "name_brief": "abs",
       "source": "chalksql",
       "section": "Numeric Functions",
-      "url": "https://docs.chalk.ai/chalksql-docs#abs",
+      "url": "https://docs.chalk.ai/docs/chalksql/functions/numeric-functions#abs",
       "signatures": [
-        "abs(x: int64) -> int64",
-        "abs(x: double) -> double"
+        "abs(value: int64 | double) -> int64 | double"
       ],
       "parameters": [
         {
-          "name": "x",
-          "type": "int64"
+          "name": "value",
+          "type": "int64 | double"
         }
       ],
-      "description": "Returns the absolute value of a number.",
+      "description": "Returns the absolute value of a number. The result has the same type as value.",
       "examples": [
         "SELECT abs(-42);"
       ]
@@ -285,24 +284,24 @@
       "name_brief": "list_count",
       "source": "chalksql",
       "section": "Array Functions",
-      "url": "https://docs.chalk.ai/chalksql-docs#list_count",
+      "url": "https://docs.chalk.ai/docs/chalksql/functions/array-functions#list_count",
       "signatures": [
-        "list_count(x)"
+        "list_count(array)"
       ],
-      "description": "Alias for <a href=\"#cardinality\">cardinality</a>."
+      "description": "Alias for cardinality."
     },
     {
       "name": "st_centroid",
       "name_brief": "st_centroid",
       "source": "chalksql",
       "section": "Geometry Functions",
-      "url": "https://docs.chalk.ai/chalksql-docs#st_centroid",
+      "url": "https://docs.chalk.ai/docs/chalksql/functions/geometry-functions#st_centroid",
       "signatures": [
-        "st_centroid(x: large_binary) -> large_binary"
+        "st_centroid(geometry: large_binary) -> large_binary"
       ],
       "parameters": [
         {
-          "name": "x",
+          "name": "geometry",
           "type": "large_binary"
         }
       ],
@@ -322,7 +321,7 @@
       "parameters": [
         {
           "name": "input",
-          "type": "Union[QueryInput, OfflineQueryInputUri, ChalkDfDataFrame] | None"
+          "type": "QueryInput | OfflineQueryInputUri | ChalkDfDataFrame | None"
         },
         {
           "name": "input_times",
@@ -330,10 +329,6 @@
         },
         {
           "name": "output",
-          "type": "Sequence[FeatureReference]"
-        },
-        {
-          "name": "required_output",
           "type": "Sequence[FeatureReference]"
         },
         {
@@ -354,7 +349,7 @@
         },
         {
           "name": "query_context",
-          "type": "Mapping[str, Union[str, int, float, bool, None]] | str | None"
+          "type": "Mapping[str, str | int | float | bool | None] | str | None"
         },
         {
           "name": "max_samples",
@@ -414,7 +409,7 @@
         },
         {
           "name": "planner_options",
-          "type": "Mapping[str, Union[str, int, bool]] | None"
+          "type": "Mapping[str, str | int | bool] | None"
         },
         {
           "name": "spine_sql_query",
@@ -446,7 +441,7 @@
         },
         {
           "name": "completion_deadline",
-          "type": "Union[timedelta, OfflineQueryDeadlineOptions, None]"
+          "type": "timedelta | OfflineQueryDeadlineOptions | None"
         },
         {
           "name": "max_retries",
@@ -482,15 +477,19 @@
         },
         {
           "name": "input_checks",
-          "type": "Collection[Union[str, DataQualityCheck]]"
+          "type": "Collection[str | DataQualityCheck]"
         },
         {
           "name": "output_checks",
-          "type": "Collection[Union[str, DataQualityCheck]]"
+          "type": "Collection[str | DataQualityCheck]"
         },
         {
           "name": "namespace_filters",
           "type": "Mapping[str, NamespaceFilter | Mapping[str, datetime | None]] | None"
+        },
+        {
+          "name": "required_output",
+          "type": "Sequence[FeatureReference]"
         }
       ],
       "description": "Compute feature values from the offline store or by running offline/online resolvers.",
@@ -1039,5 +1038,6 @@
       ],
       "description": "A reference to a specific revision or a dataset's latest revision."
     }
-  ]
+  ],
+  "snapshot_sha256": "28b8582f5fc8f6b8c771aadf812bb44127880de17937af62d1841a4ddff9a394"
 }

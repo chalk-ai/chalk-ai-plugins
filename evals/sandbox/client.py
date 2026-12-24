@@ -1,6 +1,7 @@
 """Entry point in one sandbox. Only the prompt and synthetic evidence reach the client."""
 
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -9,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 
 ROOT = Path(__file__).resolve().parent
@@ -36,6 +38,26 @@ def command_summary(item):
     }
 
 
+def reported_usage(client, terminal):
+    """Read only the single prompt's final counters, never interim updates or raw usage."""
+    usage = terminal.get("usage")
+    if not isinstance(usage, dict):
+        usage = {}
+    inputs = [usage.get("input_tokens")]
+    if client == "claude":
+        # Claude separates cache reads and writes. Codex includes cached input in its total.
+        inputs.extend(
+            usage.get(k, 0) for k in ("cache_read_input_tokens", "cache_creation_input_tokens")
+        )
+    output = usage.get("output_tokens")
+    cost = terminal.get("total_cost_usd", terminal.get("cost_usd", usage.get("cost_usd")))
+    return dict(
+        input_tokens=sum(inputs) if all(type(n) is int and n >= 0 for n in inputs) else None,
+        output_tokens=output if type(output) is int and output >= 0 else None,
+        cost_usd=cost if type(cost) in (int, float) and 0 <= cost < math.inf else None,
+    )
+
+
 def parse(client, events, skills):
     """Distinguish successful skill reads from attempted calls and mentions."""
     calls = {}
@@ -43,6 +65,7 @@ def parse(client, events, skills):
     answer = ""
     finished = False
     error = None
+    terminal = {}
     if client == "claude":
         init = next((e for e in events if e.get("subtype") == "init"), None)
         if not init or {s for s in (init.get("skills") or []) if s.startswith("chalk:")} != {
@@ -66,6 +89,7 @@ def parse(client, events, skills):
                 if b.get("type") == "tool_result" and b["tool_use_id"] in calls:
                     calls[b["tool_use_id"]]["status"] = "failed" if b.get("is_error") else "success"
             if e["type"] == "result":
+                terminal = e
                 finished = e["subtype"] == "success" and not e.get("is_error")
                 # Error results can include request headers and raw provider responses.
                 if finished:
@@ -73,13 +97,15 @@ def parse(client, events, skills):
                 elif e.get("subtype") == "error_max_budget_usd":
                     error = "cli_budget"
         elif e["type"] == "turn.completed":
+            terminal = e
             finished = True
         elif e["type"] in {"item.started", "item.completed"}:
             item = e["item"]
             if item["type"] == "mcp_tool_call":
                 status = "started"
                 if e["type"] == "item.completed":
-                    status = "success" if item.get("status") == "completed" else "failed"
+                    succeeded = item.get("status") == "completed" and item.get("error") is None
+                    status = "success" if succeeded else "failed"
                 calls[item["id"]] = {"name": item["tool"], "status": status}
             if item["type"] == "command_execution":
                 commands[item["id"]] = command_summary(item)
@@ -116,6 +142,7 @@ def parse(client, events, skills):
         attempts=list(calls.values()),
         commands=list(commands.values()),
         error=error,
+        **reported_usage(client, terminal),
     )
 
 
@@ -249,6 +276,7 @@ def invoke(client, model, question, evidence, case_id, base_url):
             [cmd[0], "--version"], text=True, env=env, cwd=work
         ).strip()
         prompt = question + "\n\nSynthetic test context\n" + evidence
+        started = time.monotonic()
         try:
             proc = subprocess.run(
                 [*cmd, prompt],
@@ -262,6 +290,7 @@ def invoke(client, model, question, evidence, case_id, base_url):
             stdout, code = proc.stdout, proc.returncode
         except subprocess.TimeoutExpired as exc:
             stdout, code = (exc.stdout or b"").decode(errors="replace"), None
+        elapsed_seconds = time.monotonic() - started
         error = "cli_timeout" if code is None else ("cli_exit" if code else None)
         events = []
         for line in stdout.splitlines():
@@ -287,6 +316,7 @@ def invoke(client, model, question, evidence, case_id, base_url):
             actions=[r["tool"] for r in records],
             version=version,
             exit_code=code,
+            elapsed_seconds=elapsed_seconds,
         )
 
 
