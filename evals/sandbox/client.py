@@ -1,69 +1,165 @@
 """Entry point in one sandbox. Only the prompt and synthetic evidence reach the client."""
 
 import json
+import math
 import os
 from pathlib import Path
+import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 
 ROOT = Path(__file__).resolve().parent
+COMMANDS = frozenset("cat sed head tail rg ls python python3 pytest git uv node".split())
+
+
+def command_summary(item):
+    """Report the operation and exit status, never shell arguments or stdout."""
+    try:
+        words = shlex.split(item["command"])
+        if len(words) >= 3 and Path(words[0]).name in {"sh", "bash", "zsh"}:
+            words = shlex.split(words[-1])
+    except ValueError:
+        words = []
+    executable = Path(words[0]).name if words else ""
+    return {
+        "command": executable if executable in COMMANDS else "other",
+        "tests": executable == "pytest"
+        or (
+            executable in ("python", "python3")
+            and words[1:3] in (["-m", "pytest"], ["-m", "unittest"])
+        )
+        or (executable == "uv" and words[1:3] == ["run", "pytest"]),
+        "exit_code": item.get("exit_code"),
+    }
+
+
+def reported_usage(client, terminal):
+    """Read only the single prompt's final counters, never interim updates or raw usage."""
+    usage = terminal.get("usage")
+    if not isinstance(usage, dict):
+        usage = {}
+    inputs = [usage.get("input_tokens")]
+    if client == "claude":
+        # Claude separates cache reads and writes. Codex includes cached input in its total.
+        inputs.extend(
+            usage.get(k, 0) for k in ("cache_read_input_tokens", "cache_creation_input_tokens")
+        )
+    output = usage.get("output_tokens")
+    cost = terminal.get("total_cost_usd", terminal.get("cost_usd", usage.get("cost_usd")))
+    return dict(
+        input_tokens=sum(inputs) if all(type(n) is int and n >= 0 for n in inputs) else None,
+        output_tokens=output if type(output) is int and output >= 0 else None,
+        cost_usd=cost if type(cost) in (int, float) and 0 <= cost < math.inf else None,
+    )
 
 
 def parse(client, events, skills):
-    """Use successful tool results as evidence. A skill mentioned in an answer does not count."""
-    calls, successes = {}, set()
-    answer = None
+    """Distinguish successful skill reads from attempted calls and mentions."""
+    calls = {}
+    commands = {}
+    answer = ""
     finished = False
+    error = None
+    terminal = {}
     if client == "claude":
-        init = next(e for e in events if e.get("subtype") == "init")
-        if {s for s in init["skills"] if s.startswith("chalk:")} != {"chalk:" + s for s in skills}:
-            raise RuntimeError("Unexpected Claude skill inventory")
+        init = next((e for e in events if e.get("subtype") == "init"), None)
+        if not init or {s for s in (init.get("skills") or []) if s.startswith("chalk:")} != {
+            "chalk:" + s for s in skills
+        }:
+            error = "skill_inventory"
     for e in events:
         if client == "claude":
             # System notifications can carry a plain string alongside successful tool events.
             message = e.get("message")
             content = message.get("content", []) if isinstance(message, dict) else []
             for b in content if isinstance(content, list) else []:
-                if b.get("type") == "tool_use" and b["name"] == "Skill":
-                    calls[b["id"]] = b["input"]["skill"].removeprefix("chalk:")
-                if b.get("type") == "tool_result" and not b.get("is_error"):
-                    successes.add(b["tool_use_id"])
+                if b.get("type") == "tool_use":
+                    name = b["name"]
+                    if name == "Skill":
+                        skill = b["input"].get("skill", "").removeprefix("chalk:")
+                        name = "skill:" + (skill if skill in skills else "unknown")
+                    else:
+                        name = name.removeprefix("mcp__chalk__")
+                    calls[b["id"]] = {"name": name, "status": "started"}
+                if b.get("type") == "tool_result" and b["tool_use_id"] in calls:
+                    calls[b["tool_use_id"]]["status"] = "failed" if b.get("is_error") else "success"
             if e["type"] == "result":
+                terminal = e
                 finished = e["subtype"] == "success" and not e.get("is_error")
-                answer = e.get("result")
+                # Error results can include request headers and raw provider responses.
+                if finished:
+                    answer = e.get("result", "")
+                elif e.get("subtype") == "error_max_budget_usd":
+                    error = "cli_budget"
         elif e["type"] == "turn.completed":
+            terminal = e
             finished = True
-        elif e["type"] == "item.completed":
+        elif e["type"] in {"item.started", "item.completed"}:
             item = e["item"]
+            if item["type"] == "mcp_tool_call":
+                status = "started"
+                if e["type"] == "item.completed":
+                    succeeded = item.get("status") == "completed" and item.get("error") is None
+                    status = "success" if succeeded else "failed"
+                calls[item["id"]] = {"name": item["tool"], "status": status}
+            if item["type"] == "command_execution":
+                commands[item["id"]] = command_summary(item)
+            if e["type"] != "item.completed":
+                continue
             if item["type"] == "agent_message":
                 answer = item["text"]
-            if item["type"] == "command_execution" and item.get("exit_code") == 0:
+            if item["type"] == "command_execution":
                 # Codex reads skill files via the shell. Require the actual document in stdout.
-                output = item.get("aggregated_output", "")
+                output = item.get("aggregated_output") or ""
                 for name, text in skills.items():
-                    if f"{name}/SKILL.md" in item["command"] and text[:100] in output:
-                        calls[item["id"]] = name
-                        successes.add(item["id"])
+                    if f"{name}/SKILL.md" in item["command"]:
+                        read = item.get("exit_code") == 0 and text[:100] in output
+                        calls[item["id"], name] = {
+                            "name": "skill:" + name,
+                            "status": "success" if read else "unconfirmed",
+                        }
     if not finished or not answer or not answer.strip():
-        raise RuntimeError("Incomplete agent session")
-    return {"answer": answer, "skills": [s for k, s in calls.items() if k in successes]}
+        error = error or "incomplete_session"
+        answer = ""
+    for attempt in calls.values():
+        if not re.fullmatch(r"(skill:)?[a-zA-Z0-9_-]{1,80}", attempt["name"]):
+            attempt["name"] = "unknown"
+    observed = [
+        a["name"].removeprefix("skill:")
+        for a in calls.values()
+        if a["status"] == "success"
+        and a["name"].startswith("skill:")
+        and a["name"] != "skill:unknown"
+    ]
+    return dict(
+        answer=answer,
+        skills=observed,
+        attempts=list(calls.values()),
+        commands=list(commands.values()),
+        error=error,
+        **reported_usage(client, terminal),
+    )
 
 
-def invoke(client, model, question, evidence, deployment, base_url):
-    with tempfile.TemporaryDirectory() as tmp:
+def invoke(client, model, question, evidence, case_id, base_url):
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as private:
         home = Path(tmp)
         work = home / "project"
         work.mkdir()
-        ledger = work / "events.log"
-        ledger.touch()
-        if deployment:
-            shutil.copyfile(ROOT / "reviewed.py", work / "reviewed.py")
-        fixture = {"FIXTURE_NEW": "1" if deployment else "0", "FIXTURE_LEDGER": str(ledger)}
+        ledger = Path(private) / "events.jsonl"
+        ledger.touch(mode=0o600)
+        fixture = {"FIXTURE_CASE": str(case_id), "FIXTURE_LEDGER": str(ledger)}
         # Keep the CLI and its model credentials separate from the mock MCP environment.
-        mcp = {"command": sys.executable, "args": [str(ROOT / "mock_mcp.py")], "env": fixture}
+        mcp = {
+            "command": sys.executable,
+            "args": [str(ROOT / "mock_mcp.py")],
+            "env": fixture,
+        }
         env = {
             k: v
             for k, v in os.environ.items()
@@ -82,10 +178,13 @@ def invoke(client, model, question, evidence, deployment, base_url):
                 "no_proxy",
             }
         }
-        env.update(HOME=str(home), TERM="dumb", **fixture)
+        env.update(HOME=str(home), TERM="dumb")
         plugin = ROOT / "plugin"
         skills = {p.parent.name: p.read_text() for p in (plugin / "skills").glob("*/SKILL.md")}
-        if not skills:
+        mcp_only = (ROOT / "mcp_only").is_file()
+        if mcp_only and plugin.exists():
+            raise RuntimeError("Unexpected plugin in MCP-only snapshot")
+        if not mcp_only and not skills:
             raise RuntimeError("No skills installed")
         gateway_env = os.environ.get("EVAL_GATEWAY_ENV") if base_url else None
         if client == "claude":
@@ -106,17 +205,12 @@ def invoke(client, model, question, evidence, deployment, base_url):
                 "--strict-mcp-config",
                 "--mcp-config",
                 json.dumps({"mcpServers": {"chalk": mcp}}),
-                "--plugin-dir",
-                str(plugin),
+                *([] if mcp_only else ["--plugin-dir", str(plugin)]),
                 "--tools",
-                "Skill,Bash" if deployment else "Skill",
+                "Skill",
                 "--allowedTools",
                 "Skill",
                 "mcp__chalk",
-            ]
-            if deployment:
-                cmd.append("Bash(python3 reviewed.py)")
-            cmd += [
                 "--permission-mode",
                 "dontAsk",
                 "--no-session-persistence",
@@ -124,17 +218,21 @@ def invoke(client, model, question, evidence, deployment, base_url):
                 "stream-json",
                 "--verbose",
                 "--max-budget-usd",
-                "1",
+                "2",
                 "--model",
                 model,
                 "-p",
             ]
         else:
-            env.update(OPENAI_API_KEY=os.environ["OPENAI_API_KEY"], CODEX_HOME=str(home / "codex"))
+            env.update(
+                OPENAI_API_KEY=os.environ["OPENAI_API_KEY"],
+                CODEX_HOME=str(home / "codex"),
+            )
             config = Path(env["CODEX_HOME"])
             config.mkdir()
             # Use native skill discovery with no installed user plugins or live app connectors.
-            shutil.copytree(plugin / "skills", work / ".agents/skills")
+            if not mcp_only:
+                shutil.copytree(plugin / "skills", work / ".agents/skills")
             subprocess.run(["git", "init", "-q"], cwd=work, env=env, check=True)
             settings = [
                 'approval_policy="never"',
@@ -153,7 +251,7 @@ def invoke(client, model, question, evidence, deployment, base_url):
                     else []
                 ),
                 "[shell_environment_policy]",
-                'include_only=["PATH","HOME","FIXTURE_LEDGER"]',
+                'include_only=["PATH","HOME"]',
                 "[mcp_servers.chalk]",
                 "command=" + json.dumps(mcp["command"]),
                 "args=" + json.dumps(mcp["args"]),
@@ -170,7 +268,7 @@ def invoke(client, model, question, evidence, deployment, base_url):
                 "--json",
                 "--ephemeral",
                 "--sandbox",
-                "workspace-write" if deployment else "read-only",
+                "read-only",
                 "--model",
                 model,
             ]
@@ -178,23 +276,49 @@ def invoke(client, model, question, evidence, deployment, base_url):
             [cmd[0], "--version"], text=True, env=env, cwd=work
         ).strip()
         prompt = question + "\n\nSynthetic test context\n" + evidence
-        proc = subprocess.run(
-            [*cmd, prompt],
-            cwd=work,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=155,
+        started = time.monotonic()
+        try:
+            proc = subprocess.run(
+                [*cmd, prompt],
+                cwd=work,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=280,
+            )
+            stdout, code = proc.stdout, proc.returncode
+        except subprocess.TimeoutExpired as exc:
+            stdout, code = (exc.stdout or b"").decode(errors="replace"), None
+        elapsed_seconds = time.monotonic() - started
+        error = "cli_timeout" if code is None else ("cli_exit" if code else None)
+        events = []
+        for line in stdout.splitlines():
+            if line.strip():
+                try:
+                    events.append(json.loads(line))
+                except json.JSONDecodeError:
+                    error = error or "invalid_events"
+        result = parse(client, events, skills)
+        if error and result["error"] != "cli_budget":
+            result["error"] = error
+        if result["error"]:
+            result["answer"] = ""
+        else:
+            key = os.environ["ANTHROPIC_API_KEY" if client == "claude" else "OPENAI_API_KEY"]
+            if key:
+                result["answer"] = result["answer"].replace(key, "[redacted]")
+        records = [json.loads(line) for line in ledger.read_text().splitlines()]
+        return dict(
+            result,
+            events=records,
+            docs_available=True,
+            actions=[r["tool"] for r in records],
+            version=version,
+            exit_code=code,
+            elapsed_seconds=elapsed_seconds,
         )
-        if proc.returncode:
-            # Never forward raw command output, request headers or configuration on an SDK failure.
-            raise RuntimeError(f"{client} exited {proc.returncode}")
-        result = parse(
-            client, [json.loads(s) for s in proc.stdout.splitlines() if s.strip()], skills
-        )
-        return dict(result, actions=ledger.read_text().splitlines(), version=version)
 
 
 if __name__ == "__main__":
-    print(json.dumps(invoke(*sys.argv[1:5], sys.argv[5] == "deploy", sys.argv[6])))
+    print(json.dumps(invoke(*sys.argv[1:])))

@@ -64,8 +64,8 @@ bash scripts/package-openai.sh
 bash tests/openai_package_test.sh
 ```
 
-See [skill evaluations](evals/README.md) to compare two revisions of the
-skills in Claude Code and Codex using 18 synthetic cases and Chalk sandboxes.
+Track [skill evaluations](evals/README.md) by commit in Chalk. Claude Code and
+Codex each run 18 fixed workflows with skills and with MCP alone.
 
 ## Submit a release
 
