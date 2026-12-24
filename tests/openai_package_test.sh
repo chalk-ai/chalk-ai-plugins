@@ -32,6 +32,27 @@ diff -u "$tmp/contents" - <<'FILES'
 ./skills/serve-model/scripts/bench.py
 FILES
 
+# A local CLI install can succeed even when the upload schema rejects scopes.
+python3 - "$plugin" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+source = Path("plugins/chalk")
+package = Path(sys.argv[1])
+expected = json.loads((source / ".mcp.json").read_text())
+scopes = expected["mcpServers"]["chalk"].pop("scopes")
+actual = json.loads((package / ".mcp.json").read_text())
+server = actual["mcpServers"]["chalk"]
+assert set(server) == {"type", "url", "extensions"}, "Unexpected OpenAI MCP settings"
+auth = server["extensions"]["com.openai"]["auth"]
+assert sorted(auth["baseScopes"]) == sorted(scopes) == ["mcp:read", "mcp:write"]
+assert actual == expected, "OpenAI must retain the hosted server and OAuth settings"
+for path in package.rglob("*"):
+    if path.is_file() and path.name != ".mcp.json":
+        assert path.read_bytes() == (source / path.relative_to(package)).read_bytes(), path
+PYTHON
+
 export CODEX_HOME="$tmp/codex"
 mkdir -p "$CODEX_HOME"
 codex plugin marketplace add "$market"

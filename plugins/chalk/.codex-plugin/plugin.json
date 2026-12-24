@@ -1,6 +1,6 @@
 {
   "name": "chalk",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Debug AI traces, evaluate agents on test data, serve and benchmark models with vLLM, optimize resolvers, diagnose plan cache misses and deploy Python functions.",
   "author": {
     "name": "Chalk AI",
@@ -104,7 +104,7 @@
         }
       },
       "publication": {
-        "release_notes": "Adds debug-ai-traces and chalk-evaluations. The new serve-model skill replaces benchmark-vllm-model and covers authenticated vLLM serving and benchmarking. Reconnect to grant MCP read and write access for actions such as running a sandbox."
+        "release_notes": "Packages the six Chalk skills with OpenAI-specific OAuth settings for the hosted Chalk MCP server. The plugin requests read and write access. Your existing Chalk permissions apply."
       }
     }
   }

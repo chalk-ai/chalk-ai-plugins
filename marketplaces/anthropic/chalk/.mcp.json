@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "chalk": {
+      "type": "http",
+      "url": "https://api.chalk.ai/v1/mcp/sse",
+      "scopes": [
+        "mcp:read",
+        "mcp:write"
+      ]
+    }
+  }
+}

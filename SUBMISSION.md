@@ -3,6 +3,15 @@
 Use the same released commit and the same hosted MCP URL for both directories.
 A GitHub merge and a successful package build do not publish a listing.
 
+| Distribution | Source | MCP permissions | Python language server |
+| --- | --- | --- | --- |
+| GitHub marketplace | [plugins/chalk](plugins/chalk) | Both client formats | Claude Code only |
+| Anthropic plugin bundle | [marketplaces/anthropic/chalk](marketplaces/anthropic/chalk) | `scopes` | No |
+| OpenAI upload | `dist/chalk-openai.zip` | `extensions.com.openai.auth.baseScopes` | No |
+
+All three include the same six skills. Never upload a ZIP of the GitHub
+plugin folder. Use the [release commands](README.md#develop-and-verify).
+
 ## Listing details
 
 | Field | Value |
@@ -10,7 +19,7 @@ A GitHub merge and a successful package build do not publish a listing.
 | Name and publisher | Chalk by Chalk AI |
 | Category | Developer Tools |
 | Subtitle | Debug AI traces & serve models |
-| Connector description | Investigate AI traces and logs, inspect datasets and model serving infrastructure, and run code in approved Chalk sandboxes. Write actions can change resources and incur charges. |
+| Connector description | Connect Claude to Chalk, the platform for production AI. Work with agents, models and data in your Chalk environment. Your existing Chalk permissions apply. Some actions can change resources and incur charges. |
 | Plugin bundle | Debug AI traces, evaluate agents on test data, serve and benchmark models with vLLM, optimize resolvers, diagnose plan cache misses and deploy Python functions. |
 | Server | `https://api.chalk.ai/v1/mcp/sse` (Streamable HTTP) |
 | Authentication | Required, OAuth 2.0 with dynamic client registration and PKCE S256. Request `mcp:read` and `mcp:write`. |
@@ -58,8 +67,9 @@ member with the applicable Directory permission should submit.
    instructions. Keep credentials out of the public submission.
 3. Choose **Plugin bundle**. Connect GitHub with push access to
    `chalk-ai/chalk-ai-plugins`, select the release branch or tag and enter
-   `plugins/chalk`. Verify the resolved commit, scan results, skills,
-   remote server and Claude Code language server. Complete the disclosures
+   `marketplaces/anthropic/chalk` as the plugin path. Validate that folder
+   and check the resolved commit, six skills and hosted MCP server. The
+   bundle omits the LSP launcher and OpenAI extensions. Complete the disclosures
    and submit. Pair both listings in the same organization when available.
 4. Check the portal for review findings and publish the approved listings.
 
@@ -73,7 +83,7 @@ See [submitting a connector](https://claude.com/docs/connectors/building/submiss
    organization, project and verified business identity. Use an owner account
    or a role with Apps Management Write. Upload `dist/chalk-openai.zip` from
    the release build. It includes the remote server, OAuth configuration,
-   six skills, icon and license. The LSP is Claude-only. For an existing
+   six skills, icon and license. Only the GitHub install includes the LSP. For an existing
    listing, upload a new version and compare the live and uploaded MCP
    configuration. Choose **Stage Update** for the new scopes and reconnect
    before testing.

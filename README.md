@@ -3,8 +3,8 @@
 Use the [Chalk plugin](plugins/chalk/README.md) to debug AI traces, evaluate agents
 on a test set and serve open-weight models with vLLM. Its six skills also cover
 resolver acceleration, query plan cache analysis and Python function deployment.
-The plugin requests read and write access to Chalk over MCP. Claude Code can
-also run the Chalk language server.
+The plugin requests read and write access to Chalk over MCP. Claude Code
+installs from this GitHub marketplace also include the optional Chalk language server.
 
 ## Install from GitHub
 
@@ -49,14 +49,24 @@ line. Run the Python scripts in an environment with their dependencies installed
 
 ## Develop and verify
 
-Edit shared skills and their bundled scripts under `plugins/chalk/skills/`.
-Keep the two plugin versions in sync and bump both for each release.
-The Claude manifest alone registers the optional launcher in `scripts/`.
-The two marketplace catalogs point at the same source directory.
+Both GitHub catalogs install `plugins/chalk`. Edit skills and their helpers
+there and bump both manifests together. Keep both scope declarations in
+the source `.mcp.json`. Each directory receives only its supported settings.
+
+Anthropic reads a folder from GitHub. After editing the plugin, stage any
+new or removed skill files, run `python3 scripts/package.py anthropic` and
+commit the generated `marketplaces/anthropic/chalk` folder with the source.
+Only its listing README is edited directly. Remove obsolete generated files
+if the check reports them. CI checks the file set, contents and executable bits.
+
+Run the OpenAI build after committing the source. It writes
+`dist/chalk-openai.zip` without modifying the GitHub plugin.
 
 ```sh
 claude plugin validate . --strict
-claude plugin validate ./plugins/chalk --profile directory --strict
+claude plugin validate ./plugins/chalk --strict
+python3 scripts/package.py check-anthropic
+claude plugin validate ./marketplaces/anthropic/chalk --profile directory --strict
 node tests/lint_plugins.mjs
 bash tests/wrapper_test.sh
 shellcheck plugins/chalk/scripts/chalk-lsp.sh tests/*.sh scripts/package-openai.sh .buildkite/setup-node.sh
