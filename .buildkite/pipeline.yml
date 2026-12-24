@@ -19,7 +19,9 @@ steps:
 
       echo "--- :white_check_mark: claude plugin validate ."
       claude plugin validate . --strict
-      claude plugin validate ./plugins/chalk --profile directory --strict
+      claude plugin validate ./plugins/chalk --strict
+      python3 scripts/package.py check-anthropic
+      claude plugin validate ./marketplaces/anthropic/chalk --profile directory --strict
 
       echo "--- :nut_and_bolt: Structural lint (manifests, catalogs, skills)"
       node tests/lint_plugins.mjs

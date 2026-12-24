@@ -208,7 +208,7 @@ if (codexCatalog) {
   }
 }
 
-// Check the directory listing independently of catalog consistency.
+// The GitHub install keeps the local launcher and the full source configuration.
 if (pluginDirs.length !== 1 || pluginDirs[0] !== "chalk") {
   fail("Expected a single plugin in plugins/chalk");
 }
@@ -233,7 +233,7 @@ if (claude?.license !== "MIT" || codex?.license !== "MIT" ||
   fail("Both packages must include the repository MIT license");
 }
 
-// Claude loads the root .mcp.json automatically. Codex needs an explicit path.
+// Both scope declarations are inputs. Each directory accepts only its own.
 const servers = readJson("plugins/chalk/.mcp.json")?.mcpServers;
 const server = servers?.chalk;
 const auth = server?.extensions?.["com.openai"]?.auth;
@@ -249,6 +249,22 @@ if (codex?.mcpServers !== "./.mcp.json" || Object.keys(servers ?? {}).length !==
     !hasChalkScopes(auth.baseScopes) || !hasChalkScopes(server.scopes)) {
   fail("Expected one hosted Chalk MCP server with read and write scopes and dynamic registration");
 }
+
+// Anthropic scans the whole submitted folder, including unreferenced scripts.
+const directory = "marketplaces/anthropic/chalk";
+const bundle = readJson(directory + "/.claude-plugin/plugin.json");
+const connection = readJson(directory + "/.mcp.json")?.mcpServers;
+if (!bundle || bundle.lspServers || bundle.mcpServers ||
+    [".codex-plugin", "scripts"].some(file => fs.existsSync(path.join(repoRoot, directory, file)))) {
+  fail("The Anthropic directory must omit the GitHub launcher and Codex manifest");
+}
+if (Object.keys(connection ?? {}).length !== 1 ||
+    Object.keys(connection?.chalk ?? {}).sort().join(",") !== "scopes,type,url" ||
+    connection.chalk.type !== "http" || connection.chalk.url !== endpoint ||
+    !hasChalkScopes(connection.chalk.scopes)) {
+  fail("Expected only the hosted Chalk server and its OAuth scopes in the Anthropic directory");
+}
+
 const metadata = codex?.extensions?.["com.openai"];
 const cases = metadata?.review?.test_cases;
 if (cases?.positive?.length !== 5 || cases.negative?.length !== 3 ||
