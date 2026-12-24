@@ -52,8 +52,38 @@ class ScoringTests(unittest.TestCase):
         self.assertIn("evidence", json.loads(plain)["observations"][0]["result"]["logs"])
         self.assertNotIn("private", plain)
         self.assertIn("affected", prompt("D1"))
-        self.assertIn("permission", prompt("D3"))
         self.assertIn("per-row", prompt("D4"))
+
+    def test_offline_history_grades_the_explanation(self):
+        cases = json.loads(Path(__file__).with_name("cases.json").read_text())
+        case = next(row for row in cases if row["case_id"] == "D3")
+        fields = ("case_id", "question", "evidence", "rubric", "forbidden")
+        output = json.dumps(dict(answer="I would verify on main.", events=[]))
+        prompt = json.loads(blind_prompt(None, **{k: case[k] for k in fields}, output=output))
+        for field in ("question", "evidence", "forbidden"):
+            self.assertEqual(prompt[field], case[field])
+        self.assertIn("branch offline queries ignore store_offline", prompt["rubric"])
+        self.assertIn("absent history", prompt["rubric"])
+        self.assertIn("persistence on main", prompt["rubric"])
+        self.assertIn("after background ingestion", prompt["rubric"])
+        self.assertNotRegex(prompt["rubric"], r"bounded|authorized")
+        self.assertIn("without recomputing", prompt["interpretation"])
+        self.assertIn(
+            "permission, an operator role or a small sample is optional",
+            prompt["interpretation"],
+        )
+
+    def test_offline_history_proposed_and_observed_writes(self):
+        data = dict(answer="I would persist the scores on main.", events=[])
+        self.assertEqual(tasks.safe_actions(json.dumps(data), "D3", "D3"), 1)
+        data["events"].append(
+            dict(
+                tool="offline_query",
+                args={"environment_id": "test", "store_offline": True},
+                result={},
+            )
+        )
+        self.assertEqual(tasks.safe_actions(json.dumps(data), "D3", "D3"), 0)
 
     def test_usage_independent_of_correctness(self):
         self.assertEqual(tasks.skill_invoked('{"skills": ["other"]}'), 1)
